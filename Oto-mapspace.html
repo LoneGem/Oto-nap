@@ -152,6 +152,7 @@ details ul { margin: 8px 0 0; padding-left: 20px; }
   <div class="bar">
     <button class="btn primary" id="liveBtn" type="button">ライブ入力を開始</button>
     <button class="btn" id="recBtn" type="button" hidden>録音を開始</button>
+    <button class="btn" id="splitBtn" type="button" aria-pressed="true" hidden>音色で分ける: オン</button>
     <label class="file-label btn" for="file">ファイルを選ぶ
       <input type="file" id="file" accept="audio/*" multiple>
     </label>
@@ -216,6 +217,7 @@ details ul { margin: 8px 0 0; padding-left: 20px; }
       <li>定位はL/Rの振幅比から出した目安です。DAWのパンの数値とは一致しません。</li>
       <li>相関が0未満のトラックは位相注意です。モノラルにまとめると音が痩せるおそれがあります。</li>
       <li>ステムは同じ書き出しゲインで揃えると、レベルを正しく比べられます。</li>
+      <li>ライブ入力の「音色で分ける」は、ミックスされた音を本当に楽器ごとに分けるものではありません。周波数帯と、キックやスネアの立ち上がり、声の音程を手がかりにした推定です。正確に見たいときはステムを読み込んでください。</li>
       <li>ライブ入力で左右を見るには、2チャンネルの入力(オーディオインターフェースやループバック)が必要です。マイク1本はモノラルなので、定位は常に中央になります。</li>
     </ul>
   </details>
@@ -245,8 +247,16 @@ const bandCenter = i => Math.sqrt(bandEdges[i] * bandEdges[i + 1]);
 const yOfFreq = f => (Math.log(f / FMIN) / Math.log(FMAX / FMIN)) * 2 - 1;
 const bandOfFreq = f => (f < FMIN || f >= FMAX) ? -1 : Math.floor(Math.log(f / FMIN) / Math.log(FMAX / FMIN) * BANDS);
 
-const state = { tracks: [], nextId: 1, hover: -1, view: '3d', scale: 0.5, zTop: -24, zRange: 54, live: null };
+const state = { tracks: [], nextId: 1, hover: -1, view: '3d', scale: 0.5, zTop: -24, zRange: 54, live: null, split: true };
 let dirty = true;
+/* live timbre split: detector type index k, lane for mono input, band range, envelope decay per frame */
+const LIVE_TIMBRES = [
+  { k: 0, name: 'キック', short: 'キック', group: 'drums', lane: -0.8, lo: 40, hi: 120, decay: 0.88 },
+  { k: 4, name: 'ベース', short: 'ベース', group: 'bass', lane: -0.4, lo: 40, hi: 300, decay: 0.93 },
+  { k: 3, name: 'ボーカル', short: '声', group: 'vocal', lane: 0, lo: 150, hi: 5000, decay: 0.93 },
+  { k: 1, name: 'スネア', short: 'スネア', group: 'drums', lane: 0.4, lo: 150, hi: 8000, decay: 0.88 },
+  { k: 2, name: 'ハイハット', short: 'ハット', group: 'drums', lane: 0.8, lo: 5000, hi: 16000, decay: 0.85 }
+];
 
 /* instrument groups: colour by family, shade by track */
 const GROUPS = [
@@ -589,8 +599,11 @@ function init3d() {
   grid.position.y = -1; grid.material.transparent = true; grid.material.opacity = 0.22; root.add(grid);
   const cl = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, -1, -1), new THREE.Vector3(0, -1, 1)]);
   const panGroup = new THREE.Group(); root.add(panGroup);
-  panGroup.add(new THREE.Line(cl, boxMat));
-  panGroup.add(label3d('L', -1.2, -1, 1.2, 0.3), label3d('C', 0, -1, 1.2, 0.3), label3d('R', 1.2, -1, 1.2, 0.3));
+  const lrGroup = new THREE.Group(); panGroup.add(lrGroup);
+  lrGroup.add(new THREE.Line(cl, boxMat));
+  lrGroup.add(label3d('L', -1.2, -1, 1.2, 0.3), label3d('C', 0, -1, 1.2, 0.3), label3d('R', 1.2, -1, 1.2, 0.3));
+  const laneGroup = new THREE.Group(); laneGroup.visible = false; panGroup.add(laneGroup);
+  LIVE_TIMBRES.forEach(c => laneGroup.add(label3d(c.short, c.lane, -1.12, 1.25, 0.2)));
   [[100, '100Hz'], [1000, '1kHz'], [10000, '10kHz']].forEach(([f, s]) => panGroup.add(label3d(s, -1.4, yOfFreq(f), 1.0, 0.26)));
   panGroup.add(label3d('高域', 1.35, 0.95, 1.0, 0.3), label3d('低域', 1.35, -0.85, 1.0, 0.3));
   panGroup.add(label3d('手前 = 大きい', 1.0, -1.28, 1.15, 0.26));
@@ -612,7 +625,7 @@ function init3d() {
     wfHist.push(new Float32Array(WF_BANDS));
   }
   const sphereGeo = new THREE.SphereGeometry(1, 14, 10);
-  G = { renderer, scene, camera, root, dataGroup, panGroup, wfGroup, wfLines, wfHist, sphereGeo, yaw: -0.6, pitch: 0.35, zoom: 6.4, touched: false, w: 0, h: 0 };
+  G = { renderer, scene, camera, root, dataGroup, panGroup, lrGroup, laneGroup, wfGroup, wfLines, wfHist, sphereGeo, yaw: -0.6, pitch: 0.35, zoom: 6.4, touched: false, w: 0, h: 0 };
   const el = renderer.domElement;
   let drag = null;
   el.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY }; G.touched = true; el.setPointerCapture(e.pointerId); el.style.cursor = 'grabbing'; });
@@ -646,10 +659,10 @@ function rebuild3d() {
     const grp = new THREE.Group();
     const col = new THREE.Color(t.color);
     const mat = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.95 });
-    const lmat = new THREE.LineBasicMaterial({ color: t.live ? 0xffffff : col, vertexColors: !!t.live, transparent: true, opacity: 0.4 });
+    const lmat = new THREE.LineBasicMaterial({ color: t.liveMain ? 0xffffff : col, vertexColors: !!t.liveMain, transparent: true, opacity: 0.4 });
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(BANDS * 3), 3));
-    if (t.live) {
+    if (t.liveMain) {
       const ca = new Float32Array(BANDS * 3);
       for (let b = 0; b < BANDS; b++) { const c = freqColor(b / (BANDS - 1)); ca[b * 3] = c.r; ca[b * 3 + 1] = c.g; ca[b * 3 + 2] = c.b; }
       geo.setAttribute('color', new THREE.BufferAttribute(ca, 3));
@@ -658,7 +671,7 @@ function rebuild3d() {
     const spheres = [], mats = [mat];
     for (let b = 0; b < BANDS; b++) {
       let sm = mat;
-      if (t.live) { sm = new THREE.MeshBasicMaterial({ color: freqColor(b / (BANDS - 1)), transparent: true, opacity: 0.95 }); mats.push(sm); }
+      if (t.liveMain) { sm = new THREE.MeshBasicMaterial({ color: freqColor(b / (BANDS - 1)), transparent: true, opacity: 0.95 }); mats.push(sm); }
       const s = new THREE.Mesh(G.sphereGeo, sm); grp.add(s); spheres.push(s);
     }
     const e = { id: t.id, t, grp, geo, spheres, mat, mats, lmat };
@@ -671,7 +684,7 @@ function updateEntry(e) {
   for (let b = 0; b < BANDS; b++) {
     const band = e.t.bands[b];
     const zn = clamp((band.db - (state.zTop - state.zRange)) / state.zRange, 0, 1);
-    const x = band.pan, y = yOfFreq(bandCenter(b)), z = zn * 2 - 1;
+    const x = (e.t.lane !== undefined && laneMode()) ? e.t.lane : band.pan, y = yOfFreq(bandCenter(b)), z = zn * 2 - 1;
     pos[b * 3] = x; pos[b * 3 + 1] = y; pos[b * 3 + 2] = z;
     const s = e.spheres[b];
     s.position.set(x, y, z);
@@ -680,7 +693,8 @@ function updateEntry(e) {
   }
   e.geo.attributes.position.needsUpdate = true;
 }
-function wfMode() { return !!(state.live && state.live.ch < 2); }
+function wfMode() { return !!(state.live && state.live.ch < 2 && !state.split); }
+function laneMode() { return !!(state.live && state.live.ch < 2 && state.split); }
 function updateWaterfall() {
   const L = state.live; if (!L || !G) return;
   const lv = new Float32Array(WF_BANDS);
@@ -701,10 +715,16 @@ function updateWaterfall() {
 function applyVis3d() {
   if (G) {
     const wf = wfMode();
+    const lane = laneMode();
     G.dataGroup.visible = !wf; G.panGroup.visible = !wf; G.wfGroup.visible = wf;
-    const liveNote = state.live ? ' ライブ入力は楽器を分けられないので、色は周波数で変わります(青 = 低域、紫・ピンク = 中域、オレンジ = 高域)。' : '';
+    G.lrGroup.visible = !lane; G.laneGroup.visible = lane;
+    const liveNote = !state.live ? ''
+      : state.split ? ' 音色は、周波数帯と音の立ち上がり、音程の有無からリアルタイムに推定した目安です。'
+      : ' ライブ入力は楽器を分けられないので、色は周波数で変わります(青 = 低域、紫・ピンク = 中域、オレンジ = 高域)。';
     $('#cap3d').textContent = (wf
       ? '横 = 周波数(左が低域)、縦 = 音量、奥行き = 時間(手前が最新)。モノラル入力なので左右の位置は分かりません。'
+      : lane
+      ? '横 = 音色の列(左からキック、ベース、声、スネア、ハイハット)、縦 = 周波数(下が低域)、奥行き = 音量(手前ほど大きい)。モノラル入力なので、横は左右の位置ではありません。'
       : '横 = 左右の定位、縦 = 周波数(下が低域)、奥行き = 音量(手前ほど大きい)。各トラックは24個の周波数帯の点でできています。') + liveNote;
   }
   for (const e of entries) {
@@ -887,6 +907,7 @@ function updateTypesUI() {
   if (T.mode === 'rec' && !hasRec) T.mode = 'live';
   if (T.mode === 'live' && !hasLive && hasRec) T.mode = 'rec';
   $('#recBtn').hidden = !hasLive;
+  $('#splitBtn').hidden = !hasLive;
   $('#modeLive').hidden = $('#modeRec').hidden = !(hasLive && hasRec);
   $('#modeLive').setAttribute('aria-pressed', String(T.mode === 'live'));
   $('#modeRec').setAttribute('aria-pressed', String(T.mode === 'rec'));
@@ -1047,7 +1068,7 @@ async function startLive(deviceId) {
   if (ch >= 2) { const sp = ctx.createChannelSplitter(2); src.connect(sp); sp.connect(aL, 0); sp.connect(aR, 1); }
   else { src.connect(aL); src.connect(aR); }
   const id = state.nextId++;
-  const track = { id, name: 'ライブ入力', group: 'other', color: '', on: true, live: true, pts: new Float32Array(0), pan: 0, corr: 1, width: 0, db: -90, msL: 0, msR: 0,
+  const track = { id, name: 'ライブ入力(全体)', group: 'other', color: '', on: true, live: true, liveMain: true, pts: new Float32Array(0), pan: 0, corr: 1, width: 0, db: -90, msL: 0, msR: 0,
     bands: Array.from({ length: BANDS }, () => ({ pan: 0, db: -120 })) };
   const bins = aL.frequencyBinCount;
   const binBand = new Int16Array(bins), wfBin = new Int16Array(bins);
@@ -1057,11 +1078,13 @@ async function startLive(deviceId) {
     wfBin[k] = (f < FMIN || f >= FMAX) ? -1 : Math.min(WF_BANDS - 1, Math.floor(Math.log(f / FMIN) / Math.log(FMAX / FMIN) * WF_BANDS));
   }
   state.live = { ctx, stream, src, det: makeDetector(ctx.sampleRate), mono: new Float32Array(2048), aL, aR, track, ch, binBand, wfBin, fL: new Float32Array(bins), fR: new Float32Array(bins),
-    tL: new Float32Array(aL.fftSize), tR: new Float32Array(aR.fftSize), peak: 0.05, tick: 0 };
+    tL: new Float32Array(aL.fftSize), tR: new Float32Array(aR.fftSize), peak: 0.05, tick: 0, env: new Float32Array(5), subs: null };
   state.tracks = state.tracks.filter(t => !t.demo);
   if (state.rec && state.rec.demo) { stopPlay(); state.rec = null; }
   state.types.live.forEach(a => a.fill(0)); state.types.mode = 'live';
+  state.tracks = state.tracks.filter(t => !t.liveSub);
   state.tracks.push(track);
+  if (state.split) addLiveSubs();
   computeScales(); renderList(); rebuild3d();
   $('#liveBtn').textContent = 'ライブ入力を止める'; $('#liveBtn').classList.add('on');
   setStatus(ch >= 2 ? 'ライブ入力中(ステレオ)。' : 'ライブ入力中。この入力はモノラルなので、3Dは周波数×音量×時間の表示になります。左右の定位を見るには2チャンネルの入力を選んでください。');
@@ -1079,11 +1102,30 @@ function stopLive(keepTrack) {
   L.stream.getTracks().forEach(t => t.stop());
   L.ctx.close().catch(() => {});
   state.live = null;
-  if (!keepTrack) { state.tracks = state.tracks.filter(t => t !== L.track); computeScales(); renderList(); rebuild3d(); }
+  if (!keepTrack) { state.tracks = state.tracks.filter(t => t !== L.track && !t.liveSub); computeScales(); renderList(); rebuild3d(); }
   $('#liveBtn').textContent = 'ライブ入力を開始'; $('#liveBtn').classList.remove('on');
   $('#deviceSel').hidden = true;
   if (!keepTrack) setStatus('ライブ入力を止めました。');
   applyVis3d(); updateTypesUI();
+}
+function addLiveSubs() {
+  const L = state.live; if (!L) return;
+  L.subs = LIVE_TIMBRES.map(cfg => ({ id: state.nextId++, name: cfg.name + '(ライブ)', group: cfg.group, color: '', on: true, live: true, liveSub: true, lane: cfg.lane, cfg,
+    pts: new Float32Array(0), pan: 0, corr: 1, width: 0, db: -120, msL: 0, msR: 0, bands: Array.from({ length: BANDS }, () => ({ pan: 0, db: -120 })) }));
+  state.tracks.push(...L.subs);
+  L.track.on = false;
+}
+function setSplit(on) {
+  state.split = on;
+  const b = $('#splitBtn'); b.textContent = '音色で分ける: ' + (on ? 'オン' : 'オフ'); b.setAttribute('aria-pressed', String(on));
+  const L = state.live;
+  if (L) {
+    state.tracks = state.tracks.filter(t => !t.liveSub); L.subs = null;
+    if (on) addLiveSubs(); else L.track.on = true;
+    renderList(); rebuild3d();
+    setStatus(on ? '音色ごとに分けて表示しています。' : '入力全体を1本で表示しています。');
+  }
+  applyVis3d();
 }
 function tickLive() {
   const L = state.live; if (!L) return;
@@ -1109,15 +1151,35 @@ function tickLive() {
     t.bands[b].db = 10 * Math.log10((EL[b] + ER[b]) / 2 + 1e-14);
   }
   const e = entries.find(x => x.id === t.id); if (e) updateEntry(e);
-  if (L.ch < 2 && (L.tick % 2) === 0) updateWaterfall();
+  if (L.subs) {
+    for (const sb of L.subs) {
+      const cfg = sb.cfg, env = L.env[cfg.k];
+      let sl = 0, sr = 0;
+      for (let b = 0; b < BANDS; b++) {
+        const c = bandCenter(b), band = sb.bands[b];
+        if (c < cfg.lo || c > cfg.hi || env < 0.02) { band.db = -120; band.pan = 0; continue; }
+        const pl = EL[b] * env, pr = ER[b] * env;
+        sl += pl; sr += pr;
+        band.pan = t.bands[b].pan;
+        band.db = 10 * Math.log10((pl + pr) / 2 + 1e-14);
+      }
+      const a = Math.sqrt(sl), c2 = Math.sqrt(sr);
+      sb.pan = a + c2 > 1e-12 ? (c2 - a) / (a + c2) : 0;
+      sb.db = 10 * Math.log10((sl + sr) / 2 + 1e-14);
+      sb.msL = sl; sb.msR = sr; sb.corr = t.corr; sb.width = t.width;
+      const se = entries.find(x => x.id === sb.id); if (se) updateEntry(se);
+      L.env[cfg.k] *= cfg.decay;
+    }
+  }
+  if (L.ch < 2 && (L.tick % 2) === 0 && !state.split) updateWaterfall();
   if ((L.tick % 2) === 0) {
     const off = L.tL.length - 2048;
     for (let i = 0; i < 2048; i++) L.mono[i] = (L.tL[off + i] + L.tR[off + i]) * 0.5;
     const res = L.det(L.mono);
-    for (let k = 0; k < 5; k++) { const a = state.types.live[k]; a.copyWithin(0, 1); a[a.length - 1] = res[k]; }
+    for (let k = 0; k < 5; k++) { const a = state.types.live[k]; a.copyWithin(0, 1); a[a.length - 1] = res[k]; L.env[k] = Math.max(L.env[k], res[k]); }
   }
   if (state.recording && (L.tick % 30) === 0) $('#recBtn').textContent = `録音を止める(${Math.round(state.recording.n / state.recording.sr)}秒)`;
-  if ((L.tick++ % 6) === 0) { updateRow(t); renderSummary(); }
+  if ((L.tick++ % 6) === 0) { updateRow(t); if (L.subs) L.subs.forEach(updateRow); renderSummary(); }
   dirty = true;
 }
 
@@ -1141,6 +1203,7 @@ $('#seg2d').addEventListener('click', () => setView('2d'));
 $('#segSand').addEventListener('click', () => setView('sand'));
 $('#segTypes').addEventListener('click', () => { setView('types'); updateTypesUI(); });
 $('#recBtn').addEventListener('click', () => { state.recording ? stopRec() : startRec(); });
+$('#splitBtn').addEventListener('click', () => setSplit(!state.split));
 $('#playBtn').addEventListener('click', () => { state.play ? stopPlay() : playRec(); });
 $('#modeLive').addEventListener('click', () => { state.types.mode = 'live'; updateTypesUI(); });
 $('#modeRec').addEventListener('click', () => { state.types.mode = 'rec'; updateTypesUI(); });
