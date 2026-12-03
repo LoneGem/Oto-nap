@@ -1,0 +1,1179 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>音の配置マップ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* layout idea: a console-style header, one large stage (3D or 2D), then a per-track meter list */
+:root {
+  --bg: #e9edf2;
+  --surface: #ffffff;
+  --ink: #18202e;
+  --muted: #5a6477;
+  --line: #d0d7e2;
+  --accent: #d9480f;
+  --warn: #c92a2a;
+  --font-body: "Zen Kaku Gothic New", "Hiragino Sans", "Yu Gothic", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #11151c;
+    --surface: #1a202b;
+    --ink: #e6ebf3;
+    --muted: #94a0b5;
+    --line: #2d3646;
+    --accent: #ff8a3d;
+    --warn: #ff6b6b;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #11151c;
+  --surface: #1a202b;
+  --ink: #e6ebf3;
+  --muted: #94a0b5;
+  --line: #2d3646;
+  --accent: #ff8a3d;
+  --warn: #ff6b6b;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 15px;
+  line-height: 1.6;
+}
+.wrap { max-width: 1120px; margin: 0 auto; padding: 24px 16px 56px; display: flex; flex-direction: column; gap: 16px; }
+h1 { font-size: 26px; margin: 0; letter-spacing: .02em; text-wrap: balance; }
+h2 { font-size: 15px; margin: 0; }
+.lead { margin: 4px 0 0; color: var(--muted); max-width: 68ch; }
+.bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.btn {
+  appearance: none; border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+  font: inherit; font-weight: 500; padding: 8px 14px; border-radius: 8px; cursor: pointer;
+}
+.btn:hover { border-color: var(--accent); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.on { background: var(--surface); border-color: var(--warn); color: var(--warn); }
+.btn:focus-visible, input:focus-visible + .sw, select:focus-visible, .row:focus-visible, .file-label:focus-within {
+  outline: 2px solid var(--accent); outline-offset: 2px;
+}
+.file-label { display: inline-flex; }
+.file-label input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+select { font: inherit; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); max-width: 100%; }
+#status { margin: 0; min-height: 1.6em; color: var(--muted); }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; align-self: flex-start; }
+.seg button { border: 0; background: var(--surface); color: var(--muted); font: inherit; padding: 7px 18px; cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--ink); color: var(--surface); }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+.panel header { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 6px; flex-wrap: wrap; }
+.cap { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
+#stage3d { height: clamp(340px, 62vh, 560px); position: relative; }
+#stage3d canvas { width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+.grid2 { display: grid; grid-template-columns: 1.15fr 1fr; gap: 16px; }
+@media (max-width: 820px) { .grid2 { grid-template-columns: 1fr; } }
+#stage2d { width: 100%; height: 380px; display: block; }
+#typesCv { width: 100%; height: 300px; display: block; margin: 8px 0; }
+.btn[aria-pressed="true"] { border-color: var(--accent); }
+#sand { width: 100%; max-width: 560px; aspect-ratio: 1 / 1; display: block; margin: 0 auto; border-radius: 8px; background: #141922; }
+#ms { width: 100%; aspect-ratio: 1 / 1; max-height: 460px; display: block; margin: 0 auto; }
+.sum { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+.sum div { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.sum dt { color: var(--muted); font-size: 12px; }
+.sum dd { margin: 0; font-family: var(--font-mono); font-size: 18px; }
+#rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.row {
+  display: grid; grid-template-columns: minmax(150px, 1.2fr) 3fr auto; gap: 12px; align-items: center;
+  padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface);
+}
+.row.hot { border-color: var(--accent); }
+.legend { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; border-radius: 18px; padding: 5px 14px; cursor: pointer; }
+.chip[aria-pressed="true"] { border-color: var(--accent); }
+.chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.dot { width: 12px; height: 12px; border-radius: 50%; background: var(--c); }
+.head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.grp { font-size: 12px; padding: 3px 6px; }
+.vis { display: flex; align-items: center; gap: 10px; cursor: pointer; min-width: 0; }
+.vis input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.sw { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--c); background: var(--c); flex: none; }
+.vis input:not(:checked) + .sw { background: transparent; }
+.nm { overflow-wrap: anywhere; font-weight: 500; }
+.m { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 0; }
+.m dt { color: var(--muted); font-size: 11px; }
+.m dd { margin: 0; font-family: var(--font-mono); font-size: 13px; }
+.wbar { display: inline-block; width: 44px; height: 6px; background: var(--line); border-radius: 3px; vertical-align: middle; margin-right: 6px; overflow: hidden; }
+.wbar i { display: block; height: 100%; background: var(--accent); }
+.pill { margin-left: 6px; font-family: var(--font-body); font-size: 11px; color: #fff; background: var(--warn); border-radius: 10px; padding: 1px 7px; }
+.x { border: 0; background: transparent; color: var(--muted); font-size: 20px; cursor: pointer; line-height: 1; padding: 4px 8px; }
+.x:hover { color: var(--warn); }
+@media (max-width: 640px) {
+  .row { grid-template-columns: 1fr auto; }
+  .m { grid-column: 1 / -1; grid-template-columns: repeat(2, 1fr); }
+}
+details { color: var(--muted); }
+details summary { cursor: pointer; color: var(--ink); font-weight: 500; }
+details ul { margin: 8px 0 0; padding-left: 20px; }
+.note { color: var(--warn); margin: 0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div>
+    <h1>音の配置マップ</h1>
+    <p class="lead">ステム(キック、スネア、ボーカル、ギターなど)を読み込むか、ライブ入力につなぐと、各トラックの左右の位置、周波数ごとの定位、Mid/Sideの広がりを表示します。音声は読み込んだブラウザの中だけで処理され、送信されません。</p>
+  </div>
+
+  <div class="bar">
+    <button class="btn primary" id="liveBtn" type="button">ライブ入力を開始</button>
+    <button class="btn" id="recBtn" type="button" hidden>録音を開始</button>
+    <label class="file-label btn" for="file">ファイルを選ぶ
+      <input type="file" id="file" accept="audio/*" multiple>
+    </label>
+    <select id="deviceSel" aria-label="入力デバイス" hidden></select>
+    <button class="btn" id="demoBtn" type="button">サンプルに戻す</button>
+    <button class="btn" id="clearBtn" type="button">すべて消す</button>
+  </div>
+  <p id="status" role="status"></p>
+  <p class="note" id="threeNote" hidden>3D表示のライブラリを読み込めませんでした。2D表示を使ってください。</p>
+
+  <div class="seg" role="group" aria-label="表示切り替え">
+    <button type="button" id="seg3d" aria-pressed="true">3D</button>
+    <button type="button" id="seg2d" aria-pressed="false">2D</button>
+    <button type="button" id="segSand" aria-pressed="false">砂模様</button>
+    <button type="button" id="segTypes" aria-pressed="false">音の種類</button>
+  </div>
+
+  <section class="panel" id="vTypes" aria-label="音の種類" hidden>
+    <header><h2>音の種類タイムライン</h2><span class="cap" id="typesInfo"></span></header>
+    <div class="bar">
+      <button class="btn" id="modeLive" type="button" aria-pressed="false" hidden>ライブ</button>
+      <button class="btn" id="modeRec" type="button" aria-pressed="false" hidden>録音</button>
+      <button class="btn" id="playBtn" type="button" hidden>再生</button>
+    </div>
+    <canvas id="typesCv"></canvas>
+    <dl class="sum" id="typesSum"></dl>
+    <p class="cap">音が鳴った瞬間の特徴と、音程の有無から判別した目安です。キックは低い音がドンと出たとき、スネアは中域が広く出たとき、ハイハットは高域だけが短く出たときです。「ボーカルっぽい」は、声の帯域で音程のある音です。ギターなどの音程のある楽器も、そう判定されることがあります。</p>
+  </section>
+
+  <section class="panel" id="v3d" aria-label="3D配置マップ">
+    <header><h2>3D配置マップ</h2><span class="cap">ドラッグで回転、ホイールで拡大縮小</span></header>
+    <div id="stage3d"></div>
+    <p class="cap" id="cap3d">横 = 左右の定位、縦 = 周波数(下が低域)、奥行き = 音量(手前ほど大きい)。各トラックは24個の周波数帯の点でできています。</p>
+  </section>
+
+  <section class="panel" id="vSand" aria-label="砂模様" hidden>
+    <header><h2>砂模様(クラドニ図形)</h2><span class="cap" id="sandInfo"></span></header>
+    <canvas id="sand"></canvas>
+    <p class="cap">スピーカーで板を振るわせると、砂が揺れない線(節)に集まって模様ができます。それを音の主な周波数で再現しています。低い音は粗い模様、高い音は細かい模様になります。ファイル表示のときは、トラックの上にカーソルを置くか、行を選ぶと、そのトラックの模様になります。</p>
+  </section>
+
+  <div class="grid2" id="v2d" hidden>
+    <section class="panel" aria-label="定位マップ">
+      <header><h2>定位マップ</h2></header>
+      <canvas id="stage2d"></canvas>
+      <p class="cap">横 = 左右の位置、縦 = 平均レベル。横に伸びる帯は、左右が揃っていない(広い)音です。</p>
+    </section>
+    <section class="panel" aria-label="Mid/Sideマップ">
+      <header><h2>Mid / Side マップ</h2></header>
+      <canvas id="ms"></canvas>
+      <p class="cap">縦 = Mid(L+R)、横 = Side(L−R)。縦線に近いほどモノラル、下側は逆相です。</p>
+    </section>
+  </div>
+
+  <dl class="sum" id="sum"></dl>
+  <div class="legend" id="legend" role="group" aria-label="楽器の系統で絞り込む"></div>
+  <ul id="rows"></ul>
+
+  <details>
+    <summary>読み方と注意</summary>
+    <ul>
+      <li>定位はL/Rの振幅比から出した目安です。DAWのパンの数値とは一致しません。</li>
+      <li>相関が0未満のトラックは位相注意です。モノラルにまとめると音が痩せるおそれがあります。</li>
+      <li>ステムは同じ書き出しゲインで揃えると、レベルを正しく比べられます。</li>
+      <li>ライブ入力で左右を見るには、2チャンネルの入力(オーディオインターフェースやループバック)が必要です。マイク1本はモノラルなので、定位は常に中央になります。</li>
+    </ul>
+  </details>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(() => {
+'use strict';
+const $ = s => document.querySelector(s);
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* ---------- constants ---------- */
+const BANDS = 24, FMIN = 40, FMAX = 16000, WF_BANDS = 64, WF_N = 40;
+const bandEdges = Array.from({ length: BANDS + 1 }, (_, i) => FMIN * Math.pow(FMAX / FMIN, i / BANDS));
+const bandCenter = i => Math.sqrt(bandEdges[i] * bandEdges[i + 1]);
+const yOfFreq = f => (Math.log(f / FMIN) / Math.log(FMAX / FMIN)) * 2 - 1;
+const bandOfFreq = f => (f < FMIN || f >= FMAX) ? -1 : Math.floor(Math.log(f / FMIN) / Math.log(FMAX / FMIN) * BANDS);
+
+const state = { tracks: [], nextId: 1, hover: -1, view: '3d', scale: 0.5, zTop: -24, zRange: 54, live: null };
+let dirty = true;
+
+/* instrument groups: colour by family, shade by track */
+const GROUPS = [
+  { id: 'drums', name: 'ドラム', hue: 28, re: /kick|snare|hat|\bhh\b|\boh\b|overhead|\btom|cymbal|crash|ride|drum|perc|clap|キック|スネア|ハイハット|ドラム|タム|シンバル|パーカッション/i },
+  { id: 'bass', name: 'ベース', hue: 212, re: /bass|808|\bsub\b|ベース/i },
+  { id: 'vocal', name: 'ボーカル', hue: 340, re: /vox|vocal|\bvo\b|voice|choir|\bbv\b|ボーカル|ヴォーカル|歌|コーラス|声/i },
+  { id: 'guitar', name: 'ギター', hue: 135, re: /gtr|guitar|ギター/i },
+  { id: 'keys', name: '鍵盤・シンセ', hue: 280, re: /key|piano|synth|pad|organ|rhodes|arp|鍵盤|ピアノ|シンセ|パッド|オルガン/i },
+  { id: 'other', name: 'その他', hue: 215, re: null }
+];
+const GROUP_BY_ID = Object.fromEntries(GROUPS.map(g => [g.id, g]));
+const guessGroup = name => { const g = GROUPS.find(x => x.re && x.re.test(name)); return g ? g.id : 'other'; };
+const groupColor = g => g.id === 'other' ? 'hsl(215, 14%, 60%)' : `hsl(${g.hue}, 75%, 52%)`;
+function assignColors() {
+  const cnt = {};
+  for (const t of state.tracks) {
+    const g = GROUP_BY_ID[t.group] || GROUP_BY_ID.other;
+    const r = cnt[g.id] || 0; cnt[g.id] = r + 1;
+    t.color = g.id === 'other'
+      ? `hsl(215, ${14 + (r % 3) * 4}%, ${52 + (r % 4) * 7}%)`
+      : `hsl(${g.hue}, ${78 - (r % 3) * 10}%, ${46 + (r % 4) * 7}%)`;
+  }
+}
+function renderLegend() {
+  const counts = {};
+  state.tracks.forEach(t => { counts[t.group] = (counts[t.group] || 0) + 1; });
+  const vis = state.tracks.filter(t => t.on);
+  const chips = GROUPS.filter(g => counts[g.id]).map(g => {
+    const only = vis.length > 0 && vis.length === counts[g.id] && vis.every(t => t.group === g.id);
+    return `<button class="chip" type="button" data-g="${g.id}" aria-pressed="${only}"><span class="dot" style="--c:${groupColor(g)}"></span>${g.name} ${counts[g.id]}</button>`;
+  });
+  if (chips.length > 1) chips.push('<button class="chip" type="button" data-g="all">すべて表示</button>');
+  $('#legend').innerHTML = chips.join('');
+}
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const panText = p => { const a = Math.round(Math.abs(p) * 100); return a < 2 ? 'C' : (p < 0 ? 'L' : 'R') + a; };
+const setStatus = s => { $('#status').textContent = s; };
+
+/* ---------- analysis ---------- */
+function analyzeBlock(L, R) {
+  const n = L.length;
+  let sL = 0, sR = 0, sLR = 0;
+  for (let i = 0; i < n; i++) { const l = L[i], r = R[i]; sL += l * l; sR += r * r; sLR += l * r; }
+  const rmsL = Math.sqrt(sL / n), rmsR = Math.sqrt(sR / n);
+  const pan = (rmsL + rmsR) > 1e-9 ? (rmsR - rmsL) / (rmsR + rmsL) : 0;
+  const den = Math.sqrt(sL * sR);
+  const corr = den > 1e-12 ? clamp(sLR / den, -1, 1) : 1;
+  const ms = (sL + sR) / (2 * n);
+  return { pan, corr, width: (1 - corr) / 2, db: 10 * Math.log10(ms + 1e-12), msL: sL / n, msR: sR / n };
+}
+function samplePts(L, R, N) {
+  const n = L.length, m = Math.min(N, n), out = new Float32Array(m * 2);
+  for (let k = 0; k < m; k++) {
+    const i = Math.min(n - 1, Math.floor((k + Math.random()) * n / m));
+    out[2 * k] = L[i]; out[2 * k + 1] = R[i];
+  }
+  return out;
+}
+function fft(re, im) {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; }
+  }
+  for (let len = 2; len <= n; len <<= 1) {
+    const ang = -2 * Math.PI / len, wr = Math.cos(ang), wi = Math.sin(ang), h = len >> 1;
+    for (let i = 0; i < n; i += len) {
+      let cr = 1, ci = 0;
+      for (let k = 0; k < h; k++) {
+        const a = i + k, b = a + h;
+        const vr = re[b] * cr - im[b] * ci, vi = re[b] * ci + im[b] * cr;
+        re[b] = re[a] - vr; im[b] = im[a] - vi; re[a] += vr; im[a] += vi;
+        const nc = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = nc;
+      }
+    }
+  }
+}
+function bandsFromBuffers(L, R, sr) {
+  const N = 4096, n = L.length;
+  const frames = Math.max(1, Math.min(40, Math.floor((n - N) / N) + 1));
+  const win = new Float64Array(N);
+  for (let i = 0; i < N; i++) win[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / (N - 1));
+  const binBand = new Int16Array(N / 2);
+  for (let k = 0; k < N / 2; k++) binBand[k] = bandOfFreq(k * sr / N);
+  const EL = new Float64Array(BANDS), ER = new Float64Array(BANDS);
+  const re = new Float64Array(N), im = new Float64Array(N);
+  for (const [ch, E] of [[L, EL], [R, ER]]) {
+    for (let f = 0; f < frames; f++) {
+      const start = n <= N ? 0 : Math.floor(f * (n - N) / Math.max(1, frames - 1));
+      for (let i = 0; i < N; i++) { const idx = start + i; re[i] = idx < n ? ch[idx] * win[i] : 0; im[i] = 0; }
+      fft(re, im);
+      for (let k = 1; k < N / 2; k++) {
+        const b = binBand[k];
+        if (b >= 0) E[b] += (re[k] * re[k] + im[k] * im[k]) / (N * N);
+      }
+    }
+  }
+  const bands = [];
+  for (let b = 0; b < BANDS; b++) {
+    const eL = Math.sqrt(EL[b] / frames), eR = Math.sqrt(ER[b] / frames), s = eL + eR;
+    bands.push({ pan: s > 1e-12 ? (eR - eL) / s : 0, db: 10 * Math.log10((EL[b] + ER[b]) / (2 * frames) + 1e-14) });
+  }
+  return bands;
+}
+function addTrack(name, L, R, sr, extra) {
+  const st = analyzeBlock(L, R);
+  const id = state.nextId++;
+  state.tracks.push(Object.assign({ id, name, group: guessGroup(name), color: '', on: true, pts: samplePts(L, R, 3500), bands: bandsFromBuffers(L, R, sr) }, st, extra || {}));
+}
+
+/* ---------- demo tracks (synthetic) ---------- */
+function makeDemo() {
+  const sr = 44100, n = sr * 4, T = Math.PI * 2;
+  const mk = () => ({ L: new Float32Array(n), R: new Float32Array(n) });
+  const put = (o, i, s, p) => { const a = (p + 1) * Math.PI / 4; o.L[i] = s * Math.cos(a); o.R[i] = s * Math.sin(a); };
+  const kick = mk(), snare = mk(), hat = mk(), vox = mk(), gl = mk(), gr = mk(), pad = mk();
+  let vph = 0, lpL = 0, lpR = 0, prevN = 0;
+  const chordL = [196, 247, 294], chordR = [165, 220, 262];
+  for (let i = 0; i < n; i++) {
+    const t = i / sr;
+    const tb = t % 0.5;
+    put(kick, i, Math.sin(T * (45 * tb + 3 * (1 - Math.exp(-30 * tb)))) * Math.exp(-tb * 9) * 0.9, 0);
+    const ts = (t + 0.5) % 1;
+    const sn = ts < 0.3 ? ((Math.random() * 2 - 1) * Math.exp(-ts * 18) * 0.5 + Math.sin(T * 190 * ts) * Math.exp(-ts * 25) * 0.4) : 0;
+    put(snare, i, sn, -0.18);
+    const th = t % 0.25, nz = Math.random() * 2 - 1;
+    put(hat, i, (nz - prevN) * Math.exp(-th * 35) * 0.45, 0.4);
+    prevN = nz;
+    const f = [220, 247, 196, 262][Math.floor(t) % 4] * (1 + 0.012 * Math.sin(T * 5.5 * t));
+    vph += T * f / sr;
+    let v = 0; for (let h = 1; h <= 10; h++) v += Math.sin(h * vph) * Math.exp(-h * 0.25) * 0.3;
+    put(vox, i, v * (0.6 + 0.4 * Math.sin(T * 2 * t)), 0);
+    const tg = t % 0.5, tg2 = (t + 0.25) % 0.5;
+    let a = 0, b = 0;
+    for (const fr of chordL) for (let h = 1; h <= 6; h++) a += Math.sin(T * fr * h * t) / h;
+    for (const fr of chordR) for (let h = 1; h <= 6; h++) b += Math.sin(T * fr * h * t) / h;
+    put(gl, i, a * Math.exp(-tg * 3) * 0.05, -0.85);
+    put(gr, i, b * Math.exp(-tg2 * 3) * 0.05, 0.85);
+    const nL = Math.random() * 2 - 1, nR = Math.random() * 2 - 1;
+    lpL += 0.05 * (nL - lpL); lpR += 0.05 * (nR - lpR);
+    let pl = 0, pr = 0;
+    for (let h = 1; h <= 5; h++) {
+      pl += Math.sin(T * 130.8 * 1.012 * h * t) / h + Math.sin(T * 196 * 0.99 * h * t + 1) / h;
+      pr += Math.sin(T * 130.8 * 0.988 * h * t + 2) / h + Math.sin(T * 196 * 1.01 * h * t + 3) / h;
+    }
+    pad.L[i] = pl * 0.05 + lpL * 0.35; pad.R[i] = pr * 0.05 + lpR * 0.35;
+  }
+  const list = [['キック', kick], ['スネア', snare], ['ハイハット', hat], ['ボーカル', vox], ['ギター左', gl], ['ギター右', gr], ['パッド', pad]];
+  for (const [nm, o] of list) addTrack(nm, o.L, o.R, sr, { demo: true });
+  /* demo timeline: drums + voice only, so the example stays readable */
+  const mixL = new Float32Array(n), mixR = new Float32Array(n);
+  for (const o of [kick, snare, hat, vox]) for (let i = 0; i < n; i++) { mixL[i] += o.L[i] * 0.4; mixR[i] += o.R[i] * 0.4; }
+  classifyRecording(mixL, mixR, sr).then(r => {
+    if (!state.tracks.some(t => t.demo) || (state.rec && !state.rec.demo)) return;
+    state.rec = Object.assign(r, { name: 'サンプル(ドラムとボーカルだけの合成音)', demo: true, L: mixL, R: mixR, sr });
+    updateTypesUI();
+  });
+}
+
+/* ---------- scale ---------- */
+function computeScales() {
+  const mags = [];
+  let maxDb = -Infinity;
+  for (const t of state.tracks) {
+    if (t.live) continue;
+    for (let i = 0; i < t.pts.length; i += 2) mags.push(Math.hypot(t.pts[i], t.pts[i + 1]));
+    if (t.bands) for (const b of t.bands) if (b.db > maxDb) maxDb = b.db;
+  }
+  if (mags.length) { mags.sort((a, b) => a - b); state.scale = Math.max(1e-3, mags[Math.floor(mags.length * 0.995)] || 1); }
+  else state.scale = 0.3;
+  if (isFinite(maxDb)) { state.zTop = Math.ceil((maxDb + 2) / 6) * 6; state.zRange = 54; }
+  else { state.zTop = -24; state.zRange = 60; }
+}
+
+/* ---------- list + summary ---------- */
+function renderList() {
+  assignColors();
+  const ul = $('#rows');
+  ul.innerHTML = state.tracks.map(t => `
+    <li class="row" data-id="${t.id}" tabindex="0">
+      <div class="head">
+        <label class="vis"><input type="checkbox" id="vis-${t.id}" ${t.on ? 'checked' : ''}><span class="sw" style="--c:${t.color}"></span><span class="nm">${esc(t.name)}${t.demo ? '(サンプル)' : ''}</span></label>
+        <select class="grp" aria-label="${esc(t.name)}の系統">${GROUPS.map(g => `<option value="${g.id}" ${g.id === t.group ? 'selected' : ''}>${g.name}</option>`).join('')}</select>
+      </div>
+      <dl class="m">
+        <div><dt>定位</dt><dd data-k="pan"></dd></div>
+        <div><dt>ステレオ幅</dt><dd data-k="width"></dd></div>
+        <div><dt>位相相関</dt><dd data-k="corr"></dd></div>
+        <div><dt>レベル</dt><dd data-k="db"></dd></div>
+      </dl>
+      <button class="x" type="button" aria-label="${esc(t.name)}を外す">×</button>
+    </li>`).join('');
+  state.tracks.forEach(updateRow);
+  renderSummary();
+  renderLegend();
+}
+function updateRow(t) {
+  const li = $(`#rows .row[data-id="${t.id}"]`);
+  if (!li) return;
+  const set = (k, html) => { const e = li.querySelector(`[data-k="${k}"]`); if (e) e.innerHTML = html; };
+  set('pan', panText(t.pan));
+  set('width', `<span class="wbar"><i style="width:${Math.round(t.width * 100)}%"></i></span>${Math.round(t.width * 100)}%`);
+  set('corr', (t.corr >= 0 ? '+' : '') + t.corr.toFixed(2) + (t.corr < 0 ? '<span class="pill">位相注意</span>' : ''));
+  set('db', t.db.toFixed(1) + ' dB');
+}
+function renderSummary() {
+  const vis = state.tracks.filter(t => t.on);
+  const eL = vis.reduce((a, t) => a + t.msL, 0), eR = vis.reduce((a, t) => a + t.msR, 0);
+  const lp = eL + eR > 0 ? Math.round(eL / (eL + eR) * 100) : 50;
+  const bad = vis.filter(t => t.corr < 0);
+  $('#sum').innerHTML = `
+    <div><dt>表示中のトラック</dt><dd>${vis.length} / ${state.tracks.length}</dd></div>
+    <div><dt>左右のエネルギー比</dt><dd>L ${lp}% : R ${100 - lp}%</dd></div>
+    <div><dt>位相注意</dt><dd title="${esc(bad.map(t => t.name).join(', '))}">${bad.length} トラック</dd></div>`;
+}
+
+/* ---------- 2D drawing ---------- */
+function themeColors() {
+  const cs = getComputedStyle(document.documentElement);
+  const v = n => cs.getPropertyValue(n).trim();
+  return { ink: v('--ink'), muted: v('--muted'), line: v('--line'), surface: v('--surface') };
+}
+function fit(c) {
+  const r = c.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  const w = Math.max(10, Math.round(r.width)), h = Math.max(10, Math.round(r.height));
+  if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
+  const g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return { g, w, h };
+}
+let stageHits = [];
+function drawStage() {
+  const { g, w, h } = fit($('#stage2d')); const T = themeColors();
+  g.clearRect(0, 0, w, h);
+  const m = { l: 46, r: 16, t: 22, b: 34 }, pw = w - m.l - m.r, ph = h - m.t - m.b, RANGE = 42;
+  const vis = state.tracks.filter(t => t.on);
+  const maxDb = state.tracks.length ? Math.max(...state.tracks.map(t => t.db)) : 0;
+  const top = Math.ceil((maxDb + 3) / 6) * 6;
+  g.font = '11px "IBM Plex Mono", monospace'; g.textBaseline = 'middle';
+  g.strokeStyle = T.line; g.fillStyle = T.muted; g.lineWidth = 1;
+  g.textAlign = 'right';
+  for (let db = top; db >= top - RANGE; db -= 6) {
+    const y = m.t + (top - db) / RANGE * ph;
+    g.beginPath(); g.moveTo(m.l, y); g.lineTo(m.l + pw, y); g.stroke();
+    g.fillText(String(db), m.l - 6, y);
+  }
+  g.fillText('dB', m.l - 6, m.t - 12);
+  g.textAlign = 'center';
+  [[-1, 'L'], [-0.5, 'L50'], [0, 'C'], [0.5, 'R50'], [1, 'R']].forEach(([p, s]) => {
+    const x = m.l + (p + 1) / 2 * pw;
+    g.strokeStyle = p === 0 ? T.muted : T.line;
+    g.beginPath(); g.moveTo(x, m.t); g.lineTo(x, m.t + ph); g.stroke();
+    g.fillText(s, x, h - m.b + 16);
+  });
+  stageHits = [];
+  if (!state.tracks.length) { g.fillStyle = T.muted; g.font = '14px sans-serif'; g.fillText('ファイルを読み込むか、ライブ入力を開始してください', w / 2, h / 2); return; }
+  const items = vis.map(t => ({
+    t, x: m.l + (t.pan + 1) / 2 * pw, y: m.t + clamp((top - t.db) / RANGE, 0, 1) * ph,
+    a: state.hover < 0 || state.hover === t.id ? 1 : 0.15
+  }));
+  g.save(); g.beginPath(); g.rect(m.l, m.t - 8, pw, ph + 16); g.clip();
+  for (const it of items) {
+    const rx = 10 + it.t.width * pw * 0.45;
+    g.beginPath(); g.ellipse(it.x, it.y, rx, 11, 0, 0, Math.PI * 2);
+    g.fillStyle = it.t.color; g.globalAlpha = 0.2 * it.a; g.fill();
+    g.strokeStyle = it.t.color; g.globalAlpha = 0.7 * it.a; g.stroke();
+  }
+  g.restore();
+  g.font = '12px "Zen Kaku Gothic New", sans-serif'; g.textAlign = 'center';
+  for (const it of items) {
+    g.globalAlpha = it.a;
+    g.beginPath(); g.arc(it.x, it.y, 6, 0, Math.PI * 2); g.fillStyle = it.t.color; g.fill();
+    const tw = g.measureText(it.t.name).width;
+    const lx = clamp(it.x, m.l + tw / 2, m.l + pw - tw / 2), ly = Math.max(it.y - 18, m.t + 4);
+    g.lineWidth = 3; g.strokeStyle = T.surface; g.strokeText(it.t.name, lx, ly);
+    g.fillStyle = T.ink; g.fillText(it.t.name, lx, ly);
+    g.lineWidth = 1;
+    stageHits.push({ id: it.t.id, x: it.x, y: it.y });
+  }
+  g.globalAlpha = 1;
+}
+function drawMS() {
+  const { g, w, h } = fit($('#ms')); const T = themeColors();
+  g.clearRect(0, 0, w, h);
+  const cx = w / 2, cy = h / 2, Rr = Math.min(w, h) / 2 - 26, k = Math.SQRT1_2;
+  g.strokeStyle = T.line; g.lineWidth = 1;
+  [0.5, 1].forEach(f => { g.beginPath(); g.arc(cx, cy, Rr * f, 0, Math.PI * 2); g.stroke(); });
+  g.beginPath();
+  g.moveTo(cx, cy - Rr); g.lineTo(cx, cy + Rr); g.moveTo(cx - Rr, cy); g.lineTo(cx + Rr, cy);
+  g.moveTo(cx - Rr * k, cy - Rr * k); g.lineTo(cx + Rr * k, cy + Rr * k);
+  g.moveTo(cx + Rr * k, cy - Rr * k); g.lineTo(cx - Rr * k, cy + Rr * k);
+  g.stroke();
+  g.fillStyle = T.muted; g.font = '12px "IBM Plex Mono", monospace'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText('M', cx, cy - Rr - 12);
+  g.fillText('L', cx - (Rr + 14) * k, cy - (Rr + 14) * k);
+  g.fillText('R', cx + (Rr + 14) * k, cy - (Rr + 14) * k);
+  g.fillText('逆相', cx, cy + Rr + 14);
+  g.fillText('S', cx - Rr - 12, cy); g.fillText('S', cx + Rr + 12, cy);
+  const s = Rr * 0.95 / state.scale;
+  for (const t of state.tracks) {
+    if (!t.on) continue;
+    g.fillStyle = t.color;
+    g.globalAlpha = (state.hover < 0 || state.hover === t.id ? 0.4 : 0.05);
+    for (let i = 0; i < t.pts.length; i += 2) {
+      const l = t.pts[i], r = t.pts[i + 1];
+      g.fillRect(cx + (r - l) * k * s - 0.8, cy - (l + r) * k * s - 0.8, 1.7, 1.7);
+    }
+  }
+  g.globalAlpha = 1;
+}
+
+/* ---------- 3D ---------- */
+/* live input cannot separate instruments, so colour follows frequency: low = blue, mid = purple/pink, high = orange */
+const freqColor = p => new THREE.Color(`hsl(${Math.round((212 + p * 176) % 360)}, 80%, 55%)`);
+let G = null;
+const entries = [];
+function label3d(text, x, y, z, sc) {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 64;
+  const g = c.getContext('2d');
+  g.font = '600 28px "Zen Kaku Gothic New", "Hiragino Sans", sans-serif'; g.fillStyle = '#8f99ad';
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 128, 32);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthTest: false }));
+  sp.scale.set(sc * 4, sc, 1); sp.position.set(x, y, z);
+  return sp;
+}
+function init3d() {
+  if (!window.THREE) { $('#threeNote').hidden = false; setView('2d'); $('#seg3d').disabled = true; return; }
+  const host = $('#stage3d');
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+  renderer.setClearColor(0x000000, 0);
+  host.appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 60);
+  const root = new THREE.Group(); scene.add(root);
+  const boxMat = new THREE.LineBasicMaterial({ color: 0x8f99ad, transparent: true, opacity: 0.6 });
+  root.add(new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(2, 2, 2)), boxMat));
+  const grid = new THREE.GridHelper(2, 8, 0x8f99ad, 0x8f99ad);
+  grid.position.y = -1; grid.material.transparent = true; grid.material.opacity = 0.22; root.add(grid);
+  const cl = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, -1, -1), new THREE.Vector3(0, -1, 1)]);
+  const panGroup = new THREE.Group(); root.add(panGroup);
+  panGroup.add(new THREE.Line(cl, boxMat));
+  panGroup.add(label3d('L', -1.2, -1, 1.2, 0.3), label3d('C', 0, -1, 1.2, 0.3), label3d('R', 1.2, -1, 1.2, 0.3));
+  [[100, '100Hz'], [1000, '1kHz'], [10000, '10kHz']].forEach(([f, s]) => panGroup.add(label3d(s, -1.4, yOfFreq(f), 1.0, 0.26)));
+  panGroup.add(label3d('高域', 1.35, 0.95, 1.0, 0.3), label3d('低域', 1.35, -0.85, 1.0, 0.3));
+  panGroup.add(label3d('手前 = 大きい', 1.0, -1.28, 1.15, 0.26));
+  const dataGroup = new THREE.Group(); root.add(dataGroup);
+  /* waterfall (mono live input): x = frequency, y = level, z = time */
+  const wfGroup = new THREE.Group(); wfGroup.visible = false; root.add(wfGroup);
+  [[100, '100Hz'], [1000, '1kHz'], [10000, '10kHz']].forEach(([f, s]) => wfGroup.add(label3d(s, yOfFreq(f), -1.2, 1.2, 0.26)));
+  wfGroup.add(label3d('低域', -1.15, -1.32, 1.2, 0.3), label3d('高域', 1.15, -1.32, 1.2, 0.3));
+  wfGroup.add(label3d('音量', -1.45, 0.9, 1.0, 0.3), label3d('新しい(手前)', 1.0, -1.32, 1.3, 0.26), label3d('古い(奥)', 1.0, -1.32, -1.0, 0.26));
+  const wfLines = [], wfHist = [];
+  for (let j = 0; j < WF_N; j++) {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(WF_BANDS * 3), 3));
+    const wca = new Float32Array(WF_BANDS * 3);
+    for (let b = 0; b < WF_BANDS; b++) { const c = freqColor(b / (WF_BANDS - 1)); wca[b * 3] = c.r; wca[b * 3 + 1] = c.g; wca[b * 3 + 2] = c.b; }
+    geo.setAttribute('color', new THREE.BufferAttribute(wca, 3));
+    const mat = new THREE.LineBasicMaterial({ color: 0xffffff, vertexColors: true, transparent: true, opacity: Math.max(0.05, 1 - j / WF_N) });
+    const ln = new THREE.Line(geo, mat); wfGroup.add(ln); wfLines.push(ln);
+    wfHist.push(new Float32Array(WF_BANDS));
+  }
+  const sphereGeo = new THREE.SphereGeometry(1, 14, 10);
+  G = { renderer, scene, camera, root, dataGroup, panGroup, wfGroup, wfLines, wfHist, sphereGeo, yaw: -0.6, pitch: 0.35, zoom: 6.4, touched: false, w: 0, h: 0 };
+  const el = renderer.domElement;
+  let drag = null;
+  el.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY }; G.touched = true; el.setPointerCapture(e.pointerId); el.style.cursor = 'grabbing'; });
+  el.addEventListener('pointermove', e => {
+    if (!drag) return;
+    G.yaw += (e.clientX - drag.x) * 0.008; G.pitch = clamp(G.pitch + (e.clientY - drag.y) * 0.008, -1.4, 1.4);
+    drag = { x: e.clientX, y: e.clientY }; dirty = true;
+  });
+  const end = () => { drag = null; el.style.cursor = 'grab'; };
+  el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+  el.addEventListener('wheel', e => { e.preventDefault(); G.zoom = clamp(G.zoom * (1 + Math.sign(e.deltaY) * 0.08), 3.6, 11); dirty = true; }, { passive: false });
+  new ResizeObserver(() => resize3d()).observe(host);
+  resize3d();
+}
+function resize3d() {
+  if (!G) return;
+  const host = $('#stage3d'), w = host.clientWidth, h = host.clientHeight;
+  if (!w || !h) return;
+  G.w = w; G.h = h; G.renderer.setSize(w, h, false);
+  G.camera.aspect = w / h; G.camera.updateProjectionMatrix(); dirty = true;
+}
+function rebuild3d() {
+  if (!G) return;
+  while (G.dataGroup.children.length) {
+    const c = G.dataGroup.children.pop();
+    c.traverse(o => { if (o.geometry && o.geometry !== G.sphereGeo) o.geometry.dispose(); if (o.material) o.material.dispose(); });
+  }
+  entries.length = 0;
+  for (const t of state.tracks) {
+    if (!t.bands) continue;
+    const grp = new THREE.Group();
+    const col = new THREE.Color(t.color);
+    const mat = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.95 });
+    const lmat = new THREE.LineBasicMaterial({ color: t.live ? 0xffffff : col, vertexColors: !!t.live, transparent: true, opacity: 0.4 });
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(BANDS * 3), 3));
+    if (t.live) {
+      const ca = new Float32Array(BANDS * 3);
+      for (let b = 0; b < BANDS; b++) { const c = freqColor(b / (BANDS - 1)); ca[b * 3] = c.r; ca[b * 3 + 1] = c.g; ca[b * 3 + 2] = c.b; }
+      geo.setAttribute('color', new THREE.BufferAttribute(ca, 3));
+    }
+    grp.add(new THREE.Line(geo, lmat));
+    const spheres = [], mats = [mat];
+    for (let b = 0; b < BANDS; b++) {
+      let sm = mat;
+      if (t.live) { sm = new THREE.MeshBasicMaterial({ color: freqColor(b / (BANDS - 1)), transparent: true, opacity: 0.95 }); mats.push(sm); }
+      const s = new THREE.Mesh(G.sphereGeo, sm); grp.add(s); spheres.push(s);
+    }
+    const e = { id: t.id, t, grp, geo, spheres, mat, mats, lmat };
+    entries.push(e); G.dataGroup.add(grp); updateEntry(e);
+  }
+  applyVis3d();
+}
+function updateEntry(e) {
+  const pos = e.geo.attributes.position.array;
+  for (let b = 0; b < BANDS; b++) {
+    const band = e.t.bands[b];
+    const zn = clamp((band.db - (state.zTop - state.zRange)) / state.zRange, 0, 1);
+    const x = band.pan, y = yOfFreq(bandCenter(b)), z = zn * 2 - 1;
+    pos[b * 3] = x; pos[b * 3 + 1] = y; pos[b * 3 + 2] = z;
+    const s = e.spheres[b];
+    s.position.set(x, y, z);
+    s.scale.setScalar(0.018 + 0.05 * zn);
+    s.visible = zn > 0.02;
+  }
+  e.geo.attributes.position.needsUpdate = true;
+}
+function wfMode() { return !!(state.live && state.live.ch < 2); }
+function updateWaterfall() {
+  const L = state.live; if (!L || !G) return;
+  const lv = new Float32Array(WF_BANDS);
+  for (let k = 1; k < L.wfBin.length; k++) {
+    const b = L.wfBin[k]; if (b < 0) continue;
+    const d = L.fL[k];
+    const v = isFinite(d) ? clamp((d + 95) / 75, 0, 1) : 0;
+    if (v > lv[b]) lv[b] = v;
+  }
+  G.wfHist.unshift(lv); G.wfHist.pop();
+  for (let j = 0; j < WF_N; j++) {
+    const pos = G.wfLines[j].geometry.attributes.position.array, h = G.wfHist[j];
+    const z = 1 - j * 2 / (WF_N - 1);
+    for (let b = 0; b < WF_BANDS; b++) { pos[b * 3] = -1 + 2 * b / (WF_BANDS - 1); pos[b * 3 + 1] = -1 + h[b] * 2; pos[b * 3 + 2] = z; }
+    G.wfLines[j].geometry.attributes.position.needsUpdate = true;
+  }
+}
+function applyVis3d() {
+  if (G) {
+    const wf = wfMode();
+    G.dataGroup.visible = !wf; G.panGroup.visible = !wf; G.wfGroup.visible = wf;
+    const liveNote = state.live ? ' ライブ入力は楽器を分けられないので、色は周波数で変わります(青 = 低域、紫・ピンク = 中域、オレンジ = 高域)。' : '';
+    $('#cap3d').textContent = (wf
+      ? '横 = 周波数(左が低域)、縦 = 音量、奥行き = 時間(手前が最新)。モノラル入力なので左右の位置は分かりません。'
+      : '横 = 左右の定位、縦 = 周波数(下が低域)、奥行き = 音量(手前ほど大きい)。各トラックは24個の周波数帯の点でできています。') + liveNote;
+  }
+  for (const e of entries) {
+    e.grp.visible = e.t.on;
+    const a = state.hover < 0 || state.hover === e.id;
+    for (const m of e.mats) m.opacity = a ? 0.95 : 0.1;
+    e.lmat.opacity = a ? 0.4 : 0.05;
+  }
+  dirty = true;
+}
+function render3d() {
+  if (!G || !G.w) return;
+  if (!reduceMotion && !G.touched) { G.yaw += 0.003; dirty = true; }
+  G.root.rotation.y = G.yaw; G.root.rotation.x = G.pitch;
+  G.camera.position.set(0, 0, G.zoom * (G.camera.aspect < 1 ? 1.4 : 1));
+  G.renderer.render(G.scene, G.camera);
+}
+
+/* ---------- sand (Chladni) ---------- */
+const SAND_N = 7000;
+const sand = { x: new Float32Array(SAND_N), y: new Float32Array(SAND_N), lf: Math.log2(220), e: 0.3, tick: 0 };
+for (let i = 0; i < SAND_N; i++) { sand.x[i] = Math.random(); sand.y[i] = Math.random(); }
+const MODES = (() => {
+  const a = [];
+  for (let m = 1; m <= 14; m++) for (let n = 0; n < m; n++) a.push([n, m]);
+  a.sort((p, q) => (p[0] * p[0] + p[1] * p[1]) - (q[0] * q[0] + q[1] * q[1]) || p[0] - q[0]);
+  return a.slice(0, 48);
+})();
+function sandTarget() {
+  const L = state.live;
+  if (L) {
+    const hz = L.ctx.sampleRate / L.aL.fftSize;
+    let best = -Infinity, bf = 220;
+    const k1 = Math.min(L.fL.length, Math.floor(4000 / hz));
+    for (let k = Math.ceil(60 / hz); k < k1; k++) if (L.fL[k] > best) { best = L.fL[k]; bf = k * hz; }
+    return { f: bf, e: clamp((L.track.db + 55) / 45, 0, 1), name: 'ライブ入力' };
+  }
+  const vis = state.tracks.filter(t => t.bands && t.on);
+  if (!vis.length) return { f: 220, e: 0.1, name: '' };
+  const doms = vis.map(t => {
+    let bi = 0, bd = -Infinity;
+    for (let b = 0; b < BANDS; b++) { const c = bandCenter(b); if (c < 60 || c > 4000) continue; if (t.bands[b].db > bd) { bd = t.bands[b].db; bi = b; } }
+    return { f: bandCenter(bi), e: clamp((t.db + 50) / 40, 0.25, 1), id: t.id, name: t.name };
+  });
+  return doms.find(d => d.id === state.hover) || doms[Math.floor(performance.now() / 3500) % doms.length];
+}
+function drawSand() {
+  const { g, w, h } = fit($('#sand'));
+  const tg = sandTarget();
+  sand.lf += (Math.log2(tg.f) - sand.lf) * 0.05; sand.e += (tg.e - sand.e) * 0.1;
+  const lo = Math.log2(60), hi = Math.log2(4000);
+  const pos = clamp((sand.lf - lo) / (hi - lo), 0, 1) * (MODES.length - 1);
+  const i = Math.min(MODES.length - 2, Math.floor(pos)), t = pos - i;
+  const [n1, m1] = MODES[i], [n2, m2] = MODES[i + 1];
+  const P = Math.PI, step = (0.004 + 0.05 * sand.e) * (reduceMotion ? 0.3 : 1);
+  g.fillStyle = 'rgba(20,25,34,0.35)'; g.fillRect(0, 0, w, h);
+  const S = Math.min(w, h), ox = (w - S) / 2, oy = (h - S) / 2;
+  g.fillStyle = 'rgba(236,222,178,0.9)';
+  for (let k = 0; k < SAND_N; k++) {
+    let x = sand.x[k], y = sand.y[k];
+    const v1 = Math.cos(n1 * P * x) * Math.cos(m1 * P * y) - Math.cos(m1 * P * x) * Math.cos(n1 * P * y);
+    const v2 = Math.cos(n2 * P * x) * Math.cos(m2 * P * y) - Math.cos(m2 * P * x) * Math.cos(n2 * P * y);
+    const v = Math.abs(v1 * (1 - t) + v2 * t);
+    x += (Math.random() - 0.5) * step * v; y += (Math.random() - 0.5) * step * v;
+    if (x < 0) x = -x; else if (x > 1) x = 2 - x;
+    if (y < 0) y = -y; else if (y > 1) y = 2 - y;
+    sand.x[k] = x; sand.y[k] = y;
+    g.fillRect(ox + x * S, oy + y * S, 1.6, 1.6);
+  }
+  if ((sand.tick++ % 12) === 0) $('#sandInfo').textContent = (tg.name ? tg.name + ' / ' : '') + '主な周波数 約 ' + Math.round(Math.pow(2, sand.lf)) + ' Hz';
+}
+
+/* ---------- sound types: detector, timeline, recording ---------- */
+const TYPES = [
+  { id: 'kick', name: 'キック', color: 'hsl(28, 80%, 48%)' },
+  { id: 'snare', name: 'スネア', color: 'hsl(0, 75%, 55%)' },
+  { id: 'hat', name: 'ハイハット', color: 'hsl(48, 90%, 50%)' },
+  { id: 'vocal', name: 'ボーカルっぽい', color: 'hsl(340, 78%, 52%)' },
+  { id: 'bass', name: 'ベース', color: 'hsl(212, 78%, 52%)' }
+];
+state.types = { mode: 'rec', live: TYPES.map(() => new Float32Array(300)) };
+state.recording = null; state.rec = null; state.play = null;
+const REC_HOP = 1024;
+
+function makeDetector(sr) {
+  const N = 2048, hz = sr / N;
+  const win = new Float64Array(N);
+  for (let i = 0; i < N; i++) win[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / (N - 1));
+  const rg = (a, b) => [Math.max(1, Math.round(a / hz)), Math.min(N / 2 - 1, Math.round(b / hz))];
+  const R = { low: rg(40, 150), bass: rg(40, 250), midl: rg(150, 1000), midh: rg(1000, 6000), hi: rg(6000, 16000), voice: rg(200, 4000), all: rg(40, 16000) };
+  const re = new Float64Array(N), im = new Float64Array(N), P = new Float64Array(N / 2);
+  const ds = Math.max(1, Math.round(sr / 11025)), dsr = sr / ds, M = Math.floor(N / ds);
+  const lagMin = Math.max(2, Math.floor(dsr / 900)), lagMax = Math.min(M - 8, Math.ceil(dsr / 90));
+  const y = new Float64Array(M), cum = new Float64Array(M + 1);
+  const hist = { low: [], hf: [] };
+  let prev = null, kickGate = 0;
+  const cool = { kick: 0, snare: 0, hat: 0 };
+  const out = new Float32Array(5);
+  const sum = (a, b) => { let s = 0; for (let k = a; k <= b; k++) s += P[k]; return s; };
+  const flux = (key, e, p, eps) => {
+    const f = Math.min(5, Math.max(0, Math.log((e + eps) / (p + eps))));
+    const h = hist[key]; let thr = 0.6;
+    if (h.length >= 10) {
+      let m = 0; for (const v of h) m += v; m /= h.length;
+      let s = 0; for (const v of h) s += (v - m) * (v - m);
+      thr = Math.max(0.6, m + 2.0 * Math.sqrt(s / h.length));
+    }
+    h.push(f); if (h.length > 40) h.shift();
+    return { f, on: f > thr };
+  };
+  return function detect(buf) {
+    out.fill(0);
+    for (let i = 0; i < N; i++) { re[i] = buf[i] * win[i]; im[i] = 0; }
+    fft(re, im);
+    for (let k = 1; k < N / 2; k++) P[k] = (re[k] * re[k] + im[k] * im[k]) / (N * N);
+    const all = sum(R.all[0], R.all[1]);
+    const e = { low: sum(R.low[0], R.low[1]), midh: sum(R.midh[0], R.midh[1]), hi: sum(R.hi[0], R.hi[1]) };
+    e.hf = e.midh + e.hi;
+    if (all < 1e-9 || !prev) { prev = e; return out; }
+    const rl = e.low / all;
+    const rb = sum(R.bass[0], R.bass[1]) / all, rv = sum(R.voice[0], R.voice[1]) / all;
+    const eps = all * 0.002;
+    const fl = flux('low', e.low, prev.low, eps), fhf = flux('hf', e.hf, prev.hf, eps);
+    /* a hi-hat adds almost only >6 kHz; a snare also adds 1-6 kHz */
+    const dMidh = Math.max(0, e.midh - prev.midh), dHi = Math.max(0, e.hi - prev.hi);
+    const shareMidh = dMidh / (dMidh + dHi + 1e-18);
+    prev = e;
+    for (const k in cool) if (cool[k] > 0) cool[k]--;
+    if (kickGate > 0) kickGate--;
+    if (fl.on && rl > 0.3 && cool.kick === 0) { out[0] = Math.min(1, fl.f / 2.5); cool.kick = 4; kickGate = 10; }
+    if (fhf.on) {
+      if (shareMidh >= 0.2) { if (cool.snare === 0) { out[1] = Math.min(1, fhf.f / 2.5); cool.snare = 4; } }
+      else if (cool.hat === 0) { out[2] = Math.min(1, fhf.f / 2.5); cool.hat = 4; }
+    }
+    let rmax = 0;
+    if (rv > 0.3) {
+      let mean = 0;
+      for (let i = 0; i < M; i++) { let s = 0; for (let j = 0; j < ds; j++) s += buf[i * ds + j]; y[i] = s / ds; mean += y[i]; }
+      mean /= M; cum[0] = 0;
+      for (let i = 0; i < M; i++) { y[i] -= mean; cum[i + 1] = cum[i] + y[i] * y[i]; }
+      for (let lag = lagMin; lag <= lagMax; lag++) {
+        let acf = 0;
+        for (let i = 0; i < M - lag; i++) acf += y[i] * y[i + lag];
+        const r = acf / Math.sqrt(cum[M - lag] * (cum[M] - cum[lag]) + 1e-12);
+        if (r > rmax) rmax = r;
+      }
+    }
+    out[3] = clamp((rmax - 0.5) / 0.35, 0, 1) * clamp((rv - 0.3) / 0.35, 0, 1) * (rb > 0.6 ? 0.3 : 1);
+    out[4] = kickGate > 0 ? 0 : clamp((rb - 0.5) / 0.3, 0, 1);
+    return out;
+  };
+}
+async function classifyRecording(L, R, sr, onProgress) {
+  const N = 2048, frames = Math.max(0, Math.floor((L.length - N) / REC_HOP) + 1);
+  const det = makeDetector(sr), out = TYPES.map(() => new Float32Array(frames)), buf = new Float32Array(N);
+  for (let f = 0; f < frames; f++) {
+    const s = f * REC_HOP;
+    for (let i = 0; i < N; i++) buf[i] = (L[s + i] + R[s + i]) * 0.5;
+    const r = det(buf);
+    for (let k = 0; k < 5; k++) out[k][f] = r[k];
+    if (f % 300 === 299) { if (onProgress) onProgress(f / frames); await new Promise(res => setTimeout(res, 0)); }
+  }
+  return { out, frames, hop: REC_HOP, sr };
+}
+function summarize(rows, n) {
+  const hits = [0, 1, 2].map(k => { let c = 0; for (let i = 0; i < n; i++) if (rows[k][i] > 0.02) c++; return c; });
+  const share = k => { let c = 0; for (let i = 0; i < n; i++) if (rows[k][i] > 0.3) c++; return n ? Math.round(c / n * 100) : 0; };
+  return { hits, vocal: share(3), bass: share(4) };
+}
+function updateTypesSummary() {
+  const T = state.types, rec = T.mode === 'rec' && state.rec;
+  const rows = rec ? state.rec.out : T.live, n = rec ? state.rec.frames : T.live[0].length;
+  const s = summarize(rows, n), sfx = rec ? '' : '(直近約10秒)';
+  $('#typesSum').innerHTML = [0, 1, 2].map(k => `<div><dt>${TYPES[k].name}${sfx}</dt><dd>${s.hits[k]} 回</dd></div>`).join('')
+    + `<div><dt>ボーカルっぽい${sfx}</dt><dd>${s.vocal}%</dd></div><div><dt>ベース${sfx}</dt><dd>${s.bass}%</dd></div>`;
+  $('#typesInfo').textContent = rec ? `${state.rec.name} / ${(state.rec.frames * state.rec.hop / state.rec.sr).toFixed(1)}秒` : (state.live ? 'ライブ入力(直近約10秒)' : '');
+}
+function updateTypesUI() {
+  const T = state.types, hasRec = !!state.rec, hasLive = !!state.live;
+  if (T.mode === 'rec' && !hasRec) T.mode = 'live';
+  if (T.mode === 'live' && !hasLive && hasRec) T.mode = 'rec';
+  $('#recBtn').hidden = !hasLive;
+  $('#modeLive').hidden = $('#modeRec').hidden = !(hasLive && hasRec);
+  $('#modeLive').setAttribute('aria-pressed', String(T.mode === 'live'));
+  $('#modeRec').setAttribute('aria-pressed', String(T.mode === 'rec'));
+  $('#playBtn').hidden = !(T.mode === 'rec' && hasRec);
+  $('#playBtn').textContent = state.play ? '停止' : '再生';
+  updateTypesSummary();
+}
+function playPos() {
+  const p = state.play; if (!p || !state.rec) return -1;
+  const t = (p.ctx.currentTime - p.t0) / (state.rec.L.length / state.rec.sr);
+  return t > 1 ? -1 : t;
+}
+function stopPlay() {
+  const p = state.play; if (!p) return;
+  state.play = null;
+  try { p.s.onended = null; p.s.stop(); } catch (e) {}
+  p.ctx.close().catch(() => {});
+  updateTypesUI();
+}
+function playRec() {
+  const r = state.rec; if (!r) return;
+  stopPlay();
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  const buf = ctx.createBuffer(2, r.L.length, r.sr);
+  buf.copyToChannel(r.L, 0); buf.copyToChannel(r.R, 1);
+  const s = ctx.createBufferSource(); s.buffer = buf; s.connect(ctx.destination);
+  s.onended = () => stopPlay();
+  s.start();
+  state.play = { ctx, s, t0: ctx.currentTime };
+  updateTypesUI();
+}
+function drawTypes() {
+  const { g, w, h } = fit($('#typesCv')); const T = themeColors();
+  g.clearRect(0, 0, w, h);
+  const ty = state.types, rec = ty.mode === 'rec' && state.rec;
+  const rows = rec ? state.rec.out : ty.live, n = rec ? state.rec.frames : ty.live[0].length;
+  const has = rec || state.live;
+  const mL = 104, mR = 12, mT = 6, mB = 24, pw = w - mL - mR, rowH = (h - mT - mB) / 5;
+  g.font = '12px "Zen Kaku Gothic New", sans-serif'; g.textBaseline = 'middle';
+  for (let r = 0; r < 5; r++) {
+    const y0 = mT + r * rowH;
+    g.textAlign = 'right'; g.fillStyle = T.muted; g.fillText(TYPES[r].name, mL - 8, y0 + rowH / 2);
+    g.strokeStyle = T.line; g.beginPath(); g.moveTo(mL, y0 + rowH - 1); g.lineTo(mL + pw, y0 + rowH - 1); g.stroke();
+    if (!has || !n) continue;
+    g.fillStyle = TYPES[r].color;
+    const data = rows[r];
+    for (let x = 0; x < pw; x++) {
+      const a = Math.floor(x * n / pw), b = Math.max(a + 1, Math.floor((x + 1) * n / pw));
+      let m = 0; for (let i = a; i < b && i < n; i++) if (data[i] > m) m = data[i];
+      if (m > 0.02) { const bh = Math.max(2, (rowH - 6) * m); g.fillRect(mL + x, y0 + rowH - 3 - bh, 1, bh); }
+    }
+  }
+  g.fillStyle = T.muted; g.textAlign = 'center';
+  if (!has) { g.font = '14px "Zen Kaku Gothic New", sans-serif'; g.fillText('ライブ入力を始めて録音すると表示されます', mL + pw / 2, h / 2); return; }
+  if (rec) {
+    const dur = state.rec.frames * state.rec.hop / state.rec.sr;
+    const step = [1, 2, 5, 10, 15, 30, 60, 120].find(s => s / dur * pw >= 60) || 120;
+    g.textAlign = 'center';
+    for (let s = 0; s <= dur; s += step) g.fillText(s + '秒', mL + s / dur * pw, h - 10);
+    const p = playPos();
+    if (p >= 0) { g.strokeStyle = T.ink; g.lineWidth = 2; g.beginPath(); g.moveTo(mL + p * pw, mT); g.lineTo(mL + p * pw, h - mB); g.stroke(); g.lineWidth = 1; }
+  } else {
+    g.textAlign = 'left'; g.fillText('← 約10秒前', mL, h - 10);
+    g.textAlign = 'right'; g.fillText('今 →', mL + pw, h - 10);
+  }
+}
+function startRec() {
+  const L = state.live; if (!L || state.recording) return;
+  const proc = L.ctx.createScriptProcessor(4096, L.ch >= 2 ? 2 : 1, 1);
+  const rec = { proc, src: L.src, cl: [], cr: [], n: 0, sr: L.ctx.sampleRate };
+  proc.onaudioprocess = e => {
+    const a = e.inputBuffer.getChannelData(0);
+    rec.cl.push(new Float32Array(a));
+    rec.cr.push(e.inputBuffer.numberOfChannels > 1 ? new Float32Array(e.inputBuffer.getChannelData(1)) : null);
+    rec.n += a.length;
+    if (rec.n > rec.sr * 240 && state.recording === rec) setTimeout(stopRec, 0);
+  };
+  L.src.connect(proc); proc.connect(L.ctx.destination);
+  state.recording = rec;
+  $('#recBtn').textContent = '録音を止める'; $('#recBtn').classList.add('on');
+  setStatus('録音中です(最長4分)。');
+}
+async function stopRec() {
+  const R = state.recording; if (!R) return;
+  state.recording = null;
+  $('#recBtn').textContent = '録音を開始'; $('#recBtn').classList.remove('on');
+  R.proc.onaudioprocess = null;
+  try { R.src.disconnect(R.proc); R.proc.disconnect(); } catch (e) {}
+  if (R.n < 8192) { setStatus('録音が短すぎます。'); return; }
+  const Lc = new Float32Array(R.n), Rc = new Float32Array(R.n);
+  let o = 0;
+  for (let i = 0; i < R.cl.length; i++) { Lc.set(R.cl[i], o); Rc.set(R.cr[i] || R.cl[i], o); o += R.cl[i].length; }
+  const name = '録音 ' + new Date().toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' });
+  addTrack(name, Lc, Rc, R.sr);
+  computeScales(); renderList(); rebuild3d();
+  setStatus('解析中…');
+  const res = await classifyRecording(Lc, Rc, R.sr, p => setStatus('解析中… ' + Math.round(p * 100) + '%'));
+  stopPlay();
+  state.rec = Object.assign(res, { name, L: Lc, R: Rc, sr: R.sr });
+  state.types.mode = 'rec';
+  updateTypesUI(); setView('types');
+  setStatus('録音を解析しました。録音はトラック一覧にも追加されています。');
+}
+
+/* ---------- view switching ---------- */
+function setView(v) {
+  state.view = v;
+  $('#v3d').hidden = v !== '3d'; $('#v2d').hidden = v !== '2d'; $('#vSand').hidden = v !== 'sand'; $('#vTypes').hidden = v !== 'types';
+  $('#segTypes').setAttribute('aria-pressed', String(v === 'types'));
+  $('#seg3d').setAttribute('aria-pressed', String(v === '3d'));
+  $('#seg2d').setAttribute('aria-pressed', String(v === '2d'));
+  $('#segSand').setAttribute('aria-pressed', String(v === 'sand'));
+  if (v === '3d') resize3d();
+  dirty = true;
+}
+
+/* ---------- file loading ---------- */
+async function loadFiles(files) {
+  const list = [...files].filter(f => f.type.startsWith('audio/') || /\.(wav|mp3|m4a|aac|flac|ogg|aif|aiff)$/i.test(f.name));
+  if (!list.length) { setStatus('音声ファイルが見つかりませんでした。'); return; }
+  setStatus('読み込み中…');
+  const Ctx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  const ctx = new Ctx(2, 1, 44100);
+  const fails = [];
+  state.tracks = state.tracks.filter(t => !t.demo);
+  if (state.rec && state.rec.demo) { stopPlay(); state.rec = null; updateTypesUI(); }
+  let ok = 0;
+  for (const f of list) {
+    try {
+      const buf = await ctx.decodeAudioData(await f.arrayBuffer());
+      const L = buf.getChannelData(0), R = buf.numberOfChannels > 1 ? buf.getChannelData(1) : L;
+      addTrack(f.name.replace(/\.[^.]+$/, ''), L, R, buf.sampleRate);
+      ok++;
+      await new Promise(r => setTimeout(r, 0));
+    } catch (err) { fails.push(f.name); }
+  }
+  computeScales(); renderList(); rebuild3d(); dirty = true;
+  setStatus(`${ok} 件を読み込みました。` + (fails.length ? ` 読み込めなかったファイル: ${fails.join(', ')}(WAV、MP3、M4A、FLAC、OGGに対応)` : ''));
+}
+
+/* ---------- live input ---------- */
+async function startLive(deviceId) {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { setStatus('このブラウザではライブ入力を使えません。'); return; }
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: deviceId ? { exact: deviceId } : undefined, echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: { ideal: 2 } } });
+  } catch (err) {
+    setStatus('マイクを使えませんでした。この共有ページの中では許可されない場合があります。ダウンロードしたHTMLファイルをChromeで開くと使えます。');
+    return;
+  }
+  if (state.live) stopLive(true);
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  try { await ctx.resume(); } catch (e) {}
+  const src = ctx.createMediaStreamSource(stream);
+  const ch = stream.getAudioTracks()[0].getSettings().channelCount || 1;
+  const aL = ctx.createAnalyser(), aR = ctx.createAnalyser();
+  aL.fftSize = aR.fftSize = 4096; aL.smoothingTimeConstant = aR.smoothingTimeConstant = 0.7;
+  if (ch >= 2) { const sp = ctx.createChannelSplitter(2); src.connect(sp); sp.connect(aL, 0); sp.connect(aR, 1); }
+  else { src.connect(aL); src.connect(aR); }
+  const id = state.nextId++;
+  const track = { id, name: 'ライブ入力', group: 'other', color: '', on: true, live: true, pts: new Float32Array(0), pan: 0, corr: 1, width: 0, db: -90, msL: 0, msR: 0,
+    bands: Array.from({ length: BANDS }, () => ({ pan: 0, db: -120 })) };
+  const bins = aL.frequencyBinCount;
+  const binBand = new Int16Array(bins), wfBin = new Int16Array(bins);
+  for (let k = 0; k < bins; k++) {
+    const f = k * ctx.sampleRate / aL.fftSize;
+    binBand[k] = bandOfFreq(f);
+    wfBin[k] = (f < FMIN || f >= FMAX) ? -1 : Math.min(WF_BANDS - 1, Math.floor(Math.log(f / FMIN) / Math.log(FMAX / FMIN) * WF_BANDS));
+  }
+  state.live = { ctx, stream, src, det: makeDetector(ctx.sampleRate), mono: new Float32Array(2048), aL, aR, track, ch, binBand, wfBin, fL: new Float32Array(bins), fR: new Float32Array(bins),
+    tL: new Float32Array(aL.fftSize), tR: new Float32Array(aR.fftSize), peak: 0.05, tick: 0 };
+  state.tracks = state.tracks.filter(t => !t.demo);
+  if (state.rec && state.rec.demo) { stopPlay(); state.rec = null; }
+  state.types.live.forEach(a => a.fill(0)); state.types.mode = 'live';
+  state.tracks.push(track);
+  computeScales(); renderList(); rebuild3d();
+  $('#liveBtn').textContent = 'ライブ入力を止める'; $('#liveBtn').classList.add('on');
+  setStatus(ch >= 2 ? 'ライブ入力中(ステレオ)。' : 'ライブ入力中。この入力はモノラルなので、3Dは周波数×音量×時間の表示になります。左右の定位を見るには2チャンネルの入力を選んでください。');
+  applyVis3d(); updateTypesUI();
+  try {
+    const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput');
+    const sel = $('#deviceSel'), cur = stream.getAudioTracks()[0].getSettings().deviceId;
+    sel.innerHTML = devs.map((d, i) => `<option value="${esc(d.deviceId)}" ${d.deviceId === cur ? 'selected' : ''}>${esc(d.label || '入力 ' + (i + 1))}</option>`).join('');
+    sel.hidden = false;
+  } catch (e) {}
+}
+function stopLive(keepTrack) {
+  const L = state.live; if (!L) return;
+  if (state.recording) stopRec();
+  L.stream.getTracks().forEach(t => t.stop());
+  L.ctx.close().catch(() => {});
+  state.live = null;
+  if (!keepTrack) { state.tracks = state.tracks.filter(t => t !== L.track); computeScales(); renderList(); rebuild3d(); }
+  $('#liveBtn').textContent = 'ライブ入力を開始'; $('#liveBtn').classList.remove('on');
+  $('#deviceSel').hidden = true;
+  if (!keepTrack) setStatus('ライブ入力を止めました。');
+  applyVis3d(); updateTypesUI();
+}
+function tickLive() {
+  const L = state.live; if (!L) return;
+  const t = L.track;
+  L.aL.getFloatTimeDomainData(L.tL); L.aR.getFloatTimeDomainData(L.tR);
+  Object.assign(t, analyzeBlock(L.tL, L.tR));
+  const n = L.tL.length, step = 3, m = Math.floor(n / step), pts = new Float32Array(m * 2);
+  let mx = 0;
+  for (let i = 0; i < m; i++) { const l = L.tL[i * step], r = L.tR[i * step]; pts[2 * i] = l; pts[2 * i + 1] = r; mx = Math.max(mx, Math.hypot(l, r)); }
+  t.pts = pts;
+  L.peak = Math.max(0.02, L.peak * 0.998, mx);
+  if (state.tracks.every(x => x.live)) state.scale = L.peak;
+  L.aL.getFloatFrequencyData(L.fL); L.aR.getFloatFrequencyData(L.fR);
+  const EL = new Float64Array(BANDS), ER = new Float64Array(BANDS);
+  for (let k = 1; k < L.binBand.length; k++) {
+    const b = L.binBand[k]; if (b < 0) continue;
+    if (isFinite(L.fL[k])) EL[b] += Math.pow(10, L.fL[k] / 10);
+    if (isFinite(L.fR[k])) ER[b] += Math.pow(10, L.fR[k] / 10);
+  }
+  for (let b = 0; b < BANDS; b++) {
+    const a = Math.sqrt(EL[b]), c = Math.sqrt(ER[b]), s = a + c;
+    t.bands[b].pan = s > 1e-12 ? (c - a) / s : 0;
+    t.bands[b].db = 10 * Math.log10((EL[b] + ER[b]) / 2 + 1e-14);
+  }
+  const e = entries.find(x => x.id === t.id); if (e) updateEntry(e);
+  if (L.ch < 2 && (L.tick % 2) === 0) updateWaterfall();
+  if ((L.tick % 2) === 0) {
+    const off = L.tL.length - 2048;
+    for (let i = 0; i < 2048; i++) L.mono[i] = (L.tL[off + i] + L.tR[off + i]) * 0.5;
+    const res = L.det(L.mono);
+    for (let k = 0; k < 5; k++) { const a = state.types.live[k]; a.copyWithin(0, 1); a[a.length - 1] = res[k]; }
+  }
+  if (state.recording && (L.tick % 30) === 0) $('#recBtn').textContent = `録音を止める(${Math.round(state.recording.n / state.recording.sr)}秒)`;
+  if ((L.tick++ % 6) === 0) { updateRow(t); renderSummary(); }
+  dirty = true;
+}
+
+/* ---------- wiring ---------- */
+$('#file').addEventListener('change', e => { if (e.target.files.length) loadFiles(e.target.files); e.target.value = ''; });
+$('#liveBtn').addEventListener('click', () => { state.live ? stopLive(false) : startLive(); });
+$('#deviceSel').addEventListener('change', e => startLive(e.target.value));
+$('#demoBtn').addEventListener('click', () => {
+  if (state.live) stopLive(true);
+  stopPlay(); state.rec = null; state.types.mode = 'rec';
+  state.tracks = []; makeDemo(); computeScales(); renderList(); rebuild3d(); updateTypesUI();
+  setStatus('サンプル(合成音)を表示中です。ファイルを読み込むとサンプルは消えます。'); dirty = true;
+});
+$('#clearBtn').addEventListener('click', () => {
+  if (state.live) stopLive(true);
+  stopPlay(); state.rec = null;
+  state.tracks = []; computeScales(); renderList(); rebuild3d(); updateTypesUI(); setStatus('すべて消しました。'); dirty = true;
+});
+$('#seg3d').addEventListener('click', () => setView('3d'));
+$('#seg2d').addEventListener('click', () => setView('2d'));
+$('#segSand').addEventListener('click', () => setView('sand'));
+$('#segTypes').addEventListener('click', () => { setView('types'); updateTypesUI(); });
+$('#recBtn').addEventListener('click', () => { state.recording ? stopRec() : startRec(); });
+$('#playBtn').addEventListener('click', () => { state.play ? stopPlay() : playRec(); });
+$('#modeLive').addEventListener('click', () => { state.types.mode = 'live'; updateTypesUI(); });
+$('#modeRec').addEventListener('click', () => { state.types.mode = 'rec'; updateTypesUI(); });
+const rows = $('#rows');
+rows.addEventListener('change', e => {
+  const li = e.target.closest('.row'); if (!li) return;
+  const t = state.tracks.find(x => x.id === +li.dataset.id); if (!t) return;
+  if (e.target.classList.contains('grp')) { t.group = e.target.value; renderList(); rebuild3d(); dirty = true; return; }
+  t.on = e.target.checked; applyVis3d(); renderSummary(); renderLegend(); dirty = true;
+});
+$('#legend').addEventListener('click', e => {
+  const b = e.target.closest('.chip'); if (!b) return;
+  const gid = b.dataset.g, vis = state.tracks.filter(t => t.on);
+  const inGroup = state.tracks.filter(t => t.group === gid).length;
+  const only = gid !== 'all' && vis.length === inGroup && vis.every(t => t.group === gid);
+  state.tracks.forEach(t => { t.on = (gid === 'all' || only) ? true : t.group === gid; });
+  state.hover = -1; renderList(); applyVis3d(); dirty = true;
+});
+rows.addEventListener('click', e => {
+  const b = e.target.closest('.x'); if (!b) return;
+  const id = +b.closest('.row').dataset.id;
+  if (state.live && state.live.track.id === id) { stopLive(false); return; }
+  state.tracks = state.tracks.filter(t => t.id !== id); computeScales(); renderList(); rebuild3d(); dirty = true;
+});
+const hoverOn = e => { const li = e.target.closest && e.target.closest('.row'); if (li) { state.hover = +li.dataset.id; li.classList.add('hot'); applyVis3d(); } };
+const hoverOff = e => { const li = e.target.closest && e.target.closest('.row'); if (li) { state.hover = -1; li.classList.remove('hot'); applyVis3d(); } };
+rows.addEventListener('pointerover', hoverOn); rows.addEventListener('pointerout', hoverOff);
+rows.addEventListener('focusin', hoverOn); rows.addEventListener('focusout', hoverOff);
+$('#stage2d').addEventListener('pointermove', e => {
+  const r = e.currentTarget.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  let best = -1, bd = 28;
+  for (const h of stageHits) { const d = Math.hypot(h.x - x, h.y - y); if (d < bd) { bd = d; best = h.id; } }
+  if (best !== state.hover) { state.hover = best; applyVis3d(); }
+});
+$('#stage2d').addEventListener('pointerleave', () => { state.hover = -1; applyVis3d(); });
+window.addEventListener('dragover', e => e.preventDefault());
+window.addEventListener('drop', e => { e.preventDefault(); if (e.dataTransfer && e.dataTransfer.files.length) loadFiles(e.dataTransfer.files); });
+new MutationObserver(() => { dirty = true; }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+if (window.matchMedia) window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { dirty = true; });
+window.addEventListener('resize', () => { dirty = true; });
+
+let typesTick = 0;
+function frame() {
+  tickLive();
+  if (state.view === '3d') { if (G && (dirty || (!reduceMotion && !G.touched))) { render3d(); dirty = false; } }
+  else if (state.view === 'sand') drawSand();
+  else if (state.view === 'types') { drawTypes(); if ((typesTick++ % 20) === 0) updateTypesSummary(); }
+  else if (dirty) { drawStage(); drawMS(); dirty = false; }
+  requestAnimationFrame(frame);
+}
+
+/* ---------- start ---------- */
+init3d();
+makeDemo(); computeScales(); renderList(); rebuild3d();
+setStatus('サンプル(合成音)を表示中です。ファイルを読み込むとサンプルは消えます。');
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
