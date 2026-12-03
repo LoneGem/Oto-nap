@@ -95,6 +95,13 @@ select { font: inherit; padding: 7px 10px; border-radius: 8px; border: 1px solid
   padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface);
 }
 .row.hot { border-color: var(--accent); }
+.legend { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; border-radius: 18px; padding: 5px 14px; cursor: pointer; }
+.chip[aria-pressed="true"] { border-color: var(--accent); }
+.chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.dot { width: 12px; height: 12px; border-radius: 50%; background: var(--c); }
+.head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.grp { font-size: 12px; padding: 3px 6px; }
 .vis { display: flex; align-items: center; gap: 10px; cursor: pointer; min-width: 0; }
 .vis input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 .sw { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--c); background: var(--c); flex: none; }
@@ -169,6 +176,7 @@ details ul { margin: 8px 0 0; padding-left: 20px; }
   </div>
 
   <dl class="sum" id="sum"></dl>
+  <div class="legend" id="legend" role="group" aria-label="楽器の系統で絞り込む"></div>
   <ul id="rows"></ul>
 
   <details>
@@ -200,7 +208,39 @@ const bandOfFreq = f => (f < FMIN || f >= FMAX) ? -1 : Math.floor(Math.log(f / F
 const state = { tracks: [], nextId: 1, hover: -1, view: '3d', scale: 0.5, zTop: -24, zRange: 54, live: null };
 let dirty = true;
 
-const colorFor = id => `hsl(${Math.round((id * 137.508 + 25) % 360)}, 70%, 55%)`;
+/* instrument groups: colour by family, shade by track */
+const GROUPS = [
+  { id: 'drums', name: 'ドラム', hue: 28, re: /kick|snare|hat|\bhh\b|\boh\b|overhead|\btom|cymbal|crash|ride|drum|perc|clap|キック|スネア|ハイハット|ドラム|タム|シンバル|パーカッション/i },
+  { id: 'bass', name: 'ベース', hue: 212, re: /bass|808|\bsub\b|ベース/i },
+  { id: 'vocal', name: 'ボーカル', hue: 340, re: /vox|vocal|\bvo\b|voice|choir|\bbv\b|ボーカル|ヴォーカル|歌|コーラス|声/i },
+  { id: 'guitar', name: 'ギター', hue: 135, re: /gtr|guitar|ギター/i },
+  { id: 'keys', name: '鍵盤・シンセ', hue: 280, re: /key|piano|synth|pad|organ|rhodes|arp|鍵盤|ピアノ|シンセ|パッド|オルガン/i },
+  { id: 'other', name: 'その他', hue: 215, re: null }
+];
+const GROUP_BY_ID = Object.fromEntries(GROUPS.map(g => [g.id, g]));
+const guessGroup = name => { const g = GROUPS.find(x => x.re && x.re.test(name)); return g ? g.id : 'other'; };
+const groupColor = g => g.id === 'other' ? 'hsl(215, 14%, 60%)' : `hsl(${g.hue}, 75%, 52%)`;
+function assignColors() {
+  const cnt = {};
+  for (const t of state.tracks) {
+    const g = GROUP_BY_ID[t.group] || GROUP_BY_ID.other;
+    const r = cnt[g.id] || 0; cnt[g.id] = r + 1;
+    t.color = g.id === 'other'
+      ? `hsl(215, ${14 + (r % 3) * 4}%, ${52 + (r % 4) * 7}%)`
+      : `hsl(${g.hue}, ${78 - (r % 3) * 10}%, ${46 + (r % 4) * 7}%)`;
+  }
+}
+function renderLegend() {
+  const counts = {};
+  state.tracks.forEach(t => { counts[t.group] = (counts[t.group] || 0) + 1; });
+  const vis = state.tracks.filter(t => t.on);
+  const chips = GROUPS.filter(g => counts[g.id]).map(g => {
+    const only = vis.length > 0 && vis.length === counts[g.id] && vis.every(t => t.group === g.id);
+    return `<button class="chip" type="button" data-g="${g.id}" aria-pressed="${only}"><span class="dot" style="--c:${groupColor(g)}"></span>${g.name} ${counts[g.id]}</button>`;
+  });
+  if (chips.length > 1) chips.push('<button class="chip" type="button" data-g="all">すべて表示</button>');
+  $('#legend').innerHTML = chips.join('');
+}
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const panText = p => { const a = Math.round(Math.abs(p) * 100); return a < 2 ? 'C' : (p < 0 ? 'L' : 'R') + a; };
 const setStatus = s => { $('#status').textContent = s; };
@@ -276,7 +316,7 @@ function bandsFromBuffers(L, R, sr) {
 function addTrack(name, L, R, sr, extra) {
   const st = analyzeBlock(L, R);
   const id = state.nextId++;
-  state.tracks.push(Object.assign({ id, name, color: colorFor(id), on: true, pts: samplePts(L, R, 3500), bands: bandsFromBuffers(L, R, sr) }, st, extra || {}));
+  state.tracks.push(Object.assign({ id, name, group: guessGroup(name), color: '', on: true, pts: samplePts(L, R, 3500), bands: bandsFromBuffers(L, R, sr) }, st, extra || {}));
 }
 
 /* ---------- demo tracks (synthetic) ---------- */
@@ -337,10 +377,14 @@ function computeScales() {
 
 /* ---------- list + summary ---------- */
 function renderList() {
+  assignColors();
   const ul = $('#rows');
   ul.innerHTML = state.tracks.map(t => `
     <li class="row" data-id="${t.id}" tabindex="0">
-      <label class="vis"><input type="checkbox" id="vis-${t.id}" ${t.on ? 'checked' : ''}><span class="sw" style="--c:${t.color}"></span><span class="nm">${esc(t.name)}${t.demo ? '(サンプル)' : ''}</span></label>
+      <div class="head">
+        <label class="vis"><input type="checkbox" id="vis-${t.id}" ${t.on ? 'checked' : ''}><span class="sw" style="--c:${t.color}"></span><span class="nm">${esc(t.name)}${t.demo ? '(サンプル)' : ''}</span></label>
+        <select class="grp" aria-label="${esc(t.name)}の系統">${GROUPS.map(g => `<option value="${g.id}" ${g.id === t.group ? 'selected' : ''}>${g.name}</option>`).join('')}</select>
+      </div>
       <dl class="m">
         <div><dt>定位</dt><dd data-k="pan"></dd></div>
         <div><dt>ステレオ幅</dt><dd data-k="width"></dd></div>
@@ -351,6 +395,7 @@ function renderList() {
     </li>`).join('');
   state.tracks.forEach(updateRow);
   renderSummary();
+  renderLegend();
 }
 function updateRow(t) {
   const li = $(`#rows .row[data-id="${t.id}"]`);
@@ -722,7 +767,7 @@ async function startLive(deviceId) {
   if (ch >= 2) { const sp = ctx.createChannelSplitter(2); src.connect(sp); sp.connect(aL, 0); sp.connect(aR, 1); }
   else { src.connect(aL); src.connect(aR); }
   const id = state.nextId++;
-  const track = { id, name: 'ライブ入力', color: colorFor(id), on: true, live: true, pts: new Float32Array(0), pan: 0, corr: 1, width: 0, db: -90, msL: 0, msR: 0,
+  const track = { id, name: 'ライブ入力', group: 'other', color: '', on: true, live: true, pts: new Float32Array(0), pan: 0, corr: 1, width: 0, db: -90, msL: 0, msR: 0,
     bands: Array.from({ length: BANDS }, () => ({ pan: 0, db: -120 })) };
   const bins = aL.frequencyBinCount;
   const binBand = new Int16Array(bins), wfBin = new Int16Array(bins);
@@ -806,7 +851,16 @@ const rows = $('#rows');
 rows.addEventListener('change', e => {
   const li = e.target.closest('.row'); if (!li) return;
   const t = state.tracks.find(x => x.id === +li.dataset.id); if (!t) return;
-  t.on = e.target.checked; applyVis3d(); renderSummary(); dirty = true;
+  if (e.target.classList.contains('grp')) { t.group = e.target.value; renderList(); rebuild3d(); dirty = true; return; }
+  t.on = e.target.checked; applyVis3d(); renderSummary(); renderLegend(); dirty = true;
+});
+$('#legend').addEventListener('click', e => {
+  const b = e.target.closest('.chip'); if (!b) return;
+  const gid = b.dataset.g, vis = state.tracks.filter(t => t.on);
+  const inGroup = state.tracks.filter(t => t.group === gid).length;
+  const only = gid !== 'all' && vis.length === inGroup && vis.every(t => t.group === gid);
+  state.tracks.forEach(t => { t.on = (gid === 'all' || only) ? true : t.group === gid; });
+  state.hover = -1; renderList(); applyVis3d(); dirty = true;
 });
 rows.addEventListener('click', e => {
   const b = e.target.closest('.x'); if (!b) return;
