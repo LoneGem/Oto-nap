@@ -123,6 +123,7 @@ details { color: var(--muted); }
 details summary { cursor: pointer; color: var(--ink); font-weight: 500; }
 details ul { margin: 8px 0 0; padding-left: 20px; }
 .note { color: var(--warn); margin: 0; }
+.splitchk { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); cursor: pointer; }
 </style>
 </head>
 <body>
@@ -137,6 +138,7 @@ details ul { margin: 8px 0 0; padding-left: 20px; }
     <label class="file-label btn" for="file">ファイルを選ぶ
       <input type="file" id="file" accept="audio/*" multiple>
     </label>
+    <label class="splitchk"><input type="checkbox" id="splitChk" checked> 帯域で色分け</label>
     <select id="deviceSel" aria-label="入力デバイス" hidden></select>
     <button class="btn" id="demoBtn" type="button">サンプルに戻す</button>
     <button class="btn" id="clearBtn" type="button">すべて消す</button>
@@ -185,6 +187,7 @@ details ul { margin: 8px 0 0; padding-left: 20px; }
       <li>定位はL/Rの振幅比から出した目安です。DAWのパンの数値とは一致しません。</li>
       <li>相関が0未満のトラックは位相注意です。モノラルにまとめると音が痩せるおそれがあります。</li>
       <li>ステムは同じ書き出しゲインで揃えると、レベルを正しく比べられます。</li>
+      <li>「帯域で色分け」をオンにすると、ステレオのライブ入力を4つの帯域(低域、中低域、中域、高域)に分け、帯域ごとに色を付けます。色は目安で、同じ帯域にいる楽器どうしは区別できません。楽器ごとに正確に見るには、ステムを書き出して読み込んでください。</li>
       <li>ライブ入力で左右を見るには、2チャンネルの入力(オーディオインターフェースやループバック)が必要です。マイク1本はモノラルなので、定位は常に中央になります。</li>
     </ul>
   </details>
@@ -216,6 +219,13 @@ const GROUPS = [
   { id: 'guitar', name: 'ギター', hue: 135, re: /gtr|guitar|ギター/i },
   { id: 'keys', name: '鍵盤・シンセ', hue: 280, re: /key|piano|synth|pad|organ|rhodes|arp|鍵盤|ピアノ|シンセ|パッド|オルガン/i },
   { id: 'other', name: 'その他', hue: 215, re: null }
+];
+/* live input split into frequency regions (colour = rough guess of what lives there) */
+const REGIONS = [
+  { name: '低域(キック・ベース)', group: 'bass', lo: 0, hi: 150 },
+  { name: '中低域(胴鳴り・鍵盤)', group: 'keys', lo: 150, hi: 600 },
+  { name: '中域(ボーカル・ギター)', group: 'vocal', lo: 600, hi: 4000 },
+  { name: '高域(シンバル・空気感)', group: 'drums', lo: 4000, hi: Infinity }
 ];
 const GROUP_BY_ID = Object.fromEntries(GROUPS.map(g => [g.id, g]));
 const guessGroup = name => { const g = GROUPS.find(x => x.re && x.re.test(name)); return g ? g.id : 'other'; };
@@ -676,7 +686,7 @@ function sandTarget() {
     let best = -Infinity, bf = 220;
     const k1 = Math.min(L.fL.length, Math.floor(4000 / hz));
     for (let k = Math.ceil(60 / hz); k < k1; k++) if (L.fL[k] > best) { best = L.fL[k]; bf = k * hz; }
-    return { f: bf, e: clamp((L.track.db + 55) / 45, 0, 1), name: 'ライブ入力' };
+    return { f: bf, e: clamp((L.db + 55) / 45, 0, 1), name: 'ライブ入力' };
   }
   const vis = state.tracks.filter(t => t.bands && t.on);
   if (!vis.length) return { f: 220, e: 0.1, name: '' };
@@ -757,18 +767,34 @@ async function startLive(deviceId) {
     setStatus('マイクを使えませんでした。この共有ページの中では許可されない場合があります。ダウンロードしたHTMLファイルをChromeで開くと使えます。');
     return;
   }
-  if (state.live) stopLive(true);
+  if (state.live) { stopLive(true); state.tracks = state.tracks.filter(t => !t.live); }
   const ctx = new (window.AudioContext || window.webkitAudioContext)();
   try { await ctx.resume(); } catch (e) {}
   const src = ctx.createMediaStreamSource(stream);
   const ch = stream.getAudioTracks()[0].getSettings().channelCount || 1;
-  const aL = ctx.createAnalyser(), aR = ctx.createAnalyser();
-  aL.fftSize = aR.fftSize = 4096; aL.smoothingTimeConstant = aR.smoothingTimeConstant = 0.7;
-  if (ch >= 2) { const sp = ctx.createChannelSplitter(2); src.connect(sp); sp.connect(aL, 0); sp.connect(aR, 1); }
+  const mkAn = () => { const a = ctx.createAnalyser(); a.fftSize = 4096; a.smoothingTimeConstant = 0.7; return a; };
+  const aL = mkAn(), aR = mkAn();
+  let sp = null;
+  if (ch >= 2) { sp = ctx.createChannelSplitter(2); src.connect(sp); sp.connect(aL, 0); sp.connect(aR, 1); }
   else { src.connect(aL); src.connect(aR); }
-  const id = state.nextId++;
-  const track = { id, name: 'ライブ入力', group: 'other', color: '', on: true, live: true, pts: new Float32Array(0), pan: 0, corr: 1, width: 0, db: -90, msL: 0, msR: 0,
-    bands: Array.from({ length: BANDS }, () => ({ pan: 0, db: -120 })) };
+  const split = ch >= 2 && $('#splitChk').checked;
+  /* chain: splitter output -> 2x highpass -> 2x lowpass -> analyser (24 dB/oct edges) */
+  const chain = (idx, rg, an) => {
+    const fs = [];
+    const add = (type, f) => { for (let i = 0; i < 2; i++) { const q = ctx.createBiquadFilter(); q.type = type; q.frequency.value = f; q.Q.value = Math.SQRT1_2; fs.push(q); } };
+    if (rg.lo > 0) add('highpass', rg.lo);
+    if (isFinite(rg.hi)) add('lowpass', rg.hi);
+    sp.connect(fs[0], idx);
+    for (let i = 0; i < fs.length - 1; i++) fs[i].connect(fs[i + 1]);
+    fs[fs.length - 1].connect(an);
+  };
+  const newTrack = (name, group) => ({ id: state.nextId++, name, group, color: '', on: true, live: true, pts: new Float32Array(0), pan: 0, corr: 1, width: 0, db: -90, msL: 0, msR: 0,
+    bands: Array.from({ length: BANDS }, () => ({ pan: 0, db: -120 })) });
+  const mkPart = (track, pL, pR, rg) => ({ track, aL: pL, aR: pR, rg, tL: new Float32Array(pL.fftSize), tR: new Float32Array(pR.fftSize),
+    fL: new Float32Array(pL.frequencyBinCount), fR: new Float32Array(pR.frequencyBinCount) });
+  const parts = split
+    ? REGIONS.map(rg => { const pL = mkAn(), pR = mkAn(); chain(0, rg, pL); chain(1, rg, pR); return mkPart(newTrack(rg.name, rg.group), pL, pR, rg); })
+    : [mkPart(newTrack('ライブ入力', 'other'), aL, aR, null)];
   const bins = aL.frequencyBinCount;
   const binBand = new Int16Array(bins), wfBin = new Int16Array(bins);
   for (let k = 0; k < bins; k++) {
@@ -776,13 +802,14 @@ async function startLive(deviceId) {
     binBand[k] = bandOfFreq(f);
     wfBin[k] = (f < FMIN || f >= FMAX) ? -1 : Math.min(WF_BANDS - 1, Math.floor(Math.log(f / FMIN) / Math.log(FMAX / FMIN) * WF_BANDS));
   }
-  state.live = { ctx, stream, aL, aR, track, ch, binBand, wfBin, fL: new Float32Array(bins), fR: new Float32Array(bins),
-    tL: new Float32Array(aL.fftSize), tR: new Float32Array(aR.fftSize), peak: 0.05, tick: 0 };
+  state.live = { ctx, stream, aL, aR, parts, ch, binBand, wfBin, fL: new Float32Array(bins), fR: new Float32Array(bins), peak: 0.05, tick: 0, db: -90 };
   state.tracks = state.tracks.filter(t => !t.demo);
-  state.tracks.push(track);
+  parts.forEach(p => state.tracks.push(p.track));
   computeScales(); renderList(); rebuild3d();
   $('#liveBtn').textContent = 'ライブ入力を止める'; $('#liveBtn').classList.add('on');
-  setStatus(ch >= 2 ? 'ライブ入力中(ステレオ)。' : 'ライブ入力中。この入力はモノラルなので、3Dは周波数×音量×時間の表示になります。左右の定位を見るには2チャンネルの入力を選んでください。');
+  setStatus(ch < 2 ? 'ライブ入力中。この入力はモノラルなので、3Dは周波数×音量×時間の表示になります。左右の定位を見るには2チャンネルの入力を選んでください。'
+    : split ? 'ライブ入力中(ステレオ・帯域で色分け)。色は帯域ごとの目安です。同じ帯域にいる楽器どうしは区別できません。'
+    : 'ライブ入力中(ステレオ)。');
   applyVis3d();
   try {
     const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput');
@@ -796,7 +823,7 @@ function stopLive(keepTrack) {
   L.stream.getTracks().forEach(t => t.stop());
   L.ctx.close().catch(() => {});
   state.live = null;
-  if (!keepTrack) { state.tracks = state.tracks.filter(t => t !== L.track); computeScales(); renderList(); rebuild3d(); }
+  if (!keepTrack) { state.tracks = state.tracks.filter(t => !t.live); computeScales(); renderList(); rebuild3d(); }
   $('#liveBtn').textContent = 'ライブ入力を開始'; $('#liveBtn').classList.remove('on');
   $('#deviceSel').hidden = true;
   if (!keepTrack) setStatus('ライブ入力を止めました。');
@@ -804,30 +831,40 @@ function stopLive(keepTrack) {
 }
 function tickLive() {
   const L = state.live; if (!L) return;
-  const t = L.track;
-  L.aL.getFloatTimeDomainData(L.tL); L.aR.getFloatTimeDomainData(L.tR);
-  Object.assign(t, analyzeBlock(L.tL, L.tR));
-  const n = L.tL.length, step = 3, m = Math.floor(n / step), pts = new Float32Array(m * 2);
-  let mx = 0;
-  for (let i = 0; i < m; i++) { const l = L.tL[i * step], r = L.tR[i * step]; pts[2 * i] = l; pts[2 * i + 1] = r; mx = Math.max(mx, Math.hypot(l, r)); }
-  t.pts = pts;
+  let mx = 0, eSum = 0;
+  const upd = (L.tick % 6) === 0;
+  for (const P of L.parts) {
+    const t = P.track;
+    P.aL.getFloatTimeDomainData(P.tL); P.aR.getFloatTimeDomainData(P.tR);
+    Object.assign(t, analyzeBlock(P.tL, P.tR));
+    eSum += Math.pow(10, t.db / 10);
+    const n = P.tL.length, step = L.parts.length > 1 ? 6 : 3, m = Math.floor(n / step), pts = new Float32Array(m * 2);
+    for (let i = 0; i < m; i++) { const l = P.tL[i * step], r = P.tR[i * step]; pts[2 * i] = l; pts[2 * i + 1] = r; mx = Math.max(mx, Math.hypot(l, r)); }
+    t.pts = pts;
+    P.aL.getFloatFrequencyData(P.fL); P.aR.getFloatFrequencyData(P.fR);
+    const EL = new Float64Array(BANDS), ER = new Float64Array(BANDS);
+    for (let k = 1; k < L.binBand.length; k++) {
+      const b = L.binBand[k]; if (b < 0) continue;
+      if (isFinite(P.fL[k])) EL[b] += Math.pow(10, P.fL[k] / 10);
+      if (isFinite(P.fR[k])) ER[b] += Math.pow(10, P.fR[k] / 10);
+    }
+    for (let b = 0; b < BANDS; b++) {
+      const c0 = bandCenter(b);
+      if (P.rg && (c0 < P.rg.lo || c0 >= P.rg.hi)) { t.bands[b].pan = 0; t.bands[b].db = -120; continue; }
+      const a = Math.sqrt(EL[b]), c = Math.sqrt(ER[b]), s = a + c;
+      t.bands[b].pan = s > 1e-12 ? (c - a) / s : 0;
+      t.bands[b].db = 10 * Math.log10((EL[b] + ER[b]) / 2 + 1e-14);
+    }
+    const e = entries.find(x => x.id === t.id); if (e) updateEntry(e);
+    if (upd) updateRow(t);
+  }
+  L.db = 10 * Math.log10(eSum + 1e-12);
   L.peak = Math.max(0.02, L.peak * 0.998, mx);
   if (state.tracks.every(x => x.live)) state.scale = L.peak;
-  L.aL.getFloatFrequencyData(L.fL); L.aR.getFloatFrequencyData(L.fR);
-  const EL = new Float64Array(BANDS), ER = new Float64Array(BANDS);
-  for (let k = 1; k < L.binBand.length; k++) {
-    const b = L.binBand[k]; if (b < 0) continue;
-    if (isFinite(L.fL[k])) EL[b] += Math.pow(10, L.fL[k] / 10);
-    if (isFinite(L.fR[k])) ER[b] += Math.pow(10, L.fR[k] / 10);
-  }
-  for (let b = 0; b < BANDS; b++) {
-    const a = Math.sqrt(EL[b]), c = Math.sqrt(ER[b]), s = a + c;
-    t.bands[b].pan = s > 1e-12 ? (c - a) / s : 0;
-    t.bands[b].db = 10 * Math.log10((EL[b] + ER[b]) / 2 + 1e-14);
-  }
-  const e = entries.find(x => x.id === t.id); if (e) updateEntry(e);
+  L.aL.getFloatFrequencyData(L.fL);
   if (L.ch < 2 && (L.tick % 2) === 0) updateWaterfall();
-  if ((L.tick++ % 6) === 0) { updateRow(t); renderSummary(); }
+  if (upd) renderSummary();
+  L.tick++;
   dirty = true;
 }
 
@@ -835,6 +872,7 @@ function tickLive() {
 $('#file').addEventListener('change', e => { if (e.target.files.length) loadFiles(e.target.files); e.target.value = ''; });
 $('#liveBtn').addEventListener('click', () => { state.live ? stopLive(false) : startLive(); });
 $('#deviceSel').addEventListener('change', e => startLive(e.target.value));
+$('#splitChk').addEventListener('change', () => { if (state.live) startLive($('#deviceSel').value || undefined); });
 $('#demoBtn').addEventListener('click', () => {
   if (state.live) stopLive(true);
   state.tracks = []; makeDemo(); computeScales(); renderList(); rebuild3d();
@@ -865,7 +903,11 @@ $('#legend').addEventListener('click', e => {
 rows.addEventListener('click', e => {
   const b = e.target.closest('.x'); if (!b) return;
   const id = +b.closest('.row').dataset.id;
-  if (state.live && state.live.track.id === id) { stopLive(false); return; }
+  const tr = state.tracks.find(t => t.id === id);
+  if (tr && tr.live && state.live) {
+    state.live.parts = state.live.parts.filter(p => p.track !== tr);
+    if (!state.live.parts.length) { stopLive(false); return; }
+  }
   state.tracks = state.tracks.filter(t => t.id !== id); computeScales(); renderList(); rebuild3d(); dirty = true;
 });
 const hoverOn = e => { const li = e.target.closest && e.target.closest('.row'); if (li) { state.hover = +li.dataset.id; li.classList.add('hot'); applyVis3d(); } };
