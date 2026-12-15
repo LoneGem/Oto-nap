@@ -154,6 +154,7 @@ h1 { font-family: var(--font-mono); font-weight: 500; letter-spacing: .08em; tex
 
   <div class="bar">
     <button class="btn primary" id="liveBtn" type="button">ライブ入力を開始</button>
+    <button class="btn" id="plugBtn" type="button">プラグイン受信</button>
     <label class="file-label btn" for="file">ファイルを選ぶ
       <input type="file" id="file" accept="audio/*" multiple>
     </label>
@@ -207,6 +208,7 @@ h1 { font-family: var(--font-mono); font-weight: 500; letter-spacing: .08em; tex
       <li>相関が0未満のトラックは位相注意です。モノラルにまとめると音が痩せるおそれがあります。</li>
       <li>ステムは同じ書き出しゲインで揃えると、レベルを正しく比べられます。</li>
       <li>「帯域で色分け」をオンにすると、ステレオのライブ入力を4つの帯域(低域、中低域、中域、高域)に分け、帯域ごとに色を付けます。色は目安で、同じ帯域にいる楽器どうしは区別できません。楽器ごとに正確に見るには、ステムを書き出して読み込んでください。</li>
+      <li>「プラグイン受信」は、DAW の各トラックに挿した Oto-map Send(AU/VST3)から、トラックごとの解析結果を受け取ります。トラック名で色が決まり、プラグイン側で系統を選ぶこともできます。届くのは数値だけで、音声は送られません。通信はこのパソコンの中(127.0.0.1)だけです。</li>
       <li>ライブ入力で左右を見るには、2チャンネルの入力(オーディオインターフェースやループバック)が必要です。マイク1本はモノラルなので、定位は常に中央になります。</li>
     </ul>
   </details>
@@ -394,7 +396,7 @@ function computeScales() {
   const mags = [];
   let maxDb = -Infinity;
   for (const t of state.tracks) {
-    if (t.live) continue;
+    if (t.live || t.plug) continue;
     for (let i = 0; i < t.pts.length; i += 2) mags.push(Math.hypot(t.pts[i], t.pts[i + 1]));
     if (t.bands) for (const b of t.bands) if (b.db > maxDb) maxDb = b.db;
   }
@@ -645,6 +647,21 @@ function updateEntry(e) {
     s.scale.setScalar(0.018 + 0.05 * zn);
     s.visible = zn > 0.02;
   }
+  /* bands outside a live region: fold the connecting line onto the nearest band inside it */
+  if (e.t.live) {
+    const ok = b => e.t.bands[b].db > -119;
+    let first = -1; for (let b = 0; b < BANDS; b++) if (ok(b)) { first = b; break; }
+    if (first < 0) { e.grp.children[0].visible = false; }
+    else {
+      e.grp.children[0].visible = true;
+      let last = first;
+      for (let b = 0; b < BANDS; b++) {
+        if (ok(b)) { last = b; continue; }
+        const src = b < first ? first : last;
+        pos[b * 3] = pos[src * 3]; pos[b * 3 + 1] = pos[src * 3 + 1]; pos[b * 3 + 2] = pos[src * 3 + 2];
+      }
+    }
+  }
   e.geo.attributes.position.needsUpdate = true;
 }
 function wfMode() { return !!(state.live && state.live.ch < 2); }
@@ -786,6 +803,7 @@ async function startLive(deviceId) {
     setStatus('マイクを使えませんでした。この共有ページの中では許可されない場合があります。ダウンロードしたHTMLファイルをChromeで開くと使えます。');
     return;
   }
+  if (plug) stopPlug(true);
   if (state.live) { stopLive(true); state.tracks = state.tracks.filter(t => !t.live); }
   const ctx = new (window.AudioContext || window.webkitAudioContext)();
   try { await ctx.resume(); } catch (e) {}
@@ -887,17 +905,78 @@ function tickLive() {
   dirty = true;
 }
 
+
+/* ---------- plugin receive (Oto-map Send, one per DAW track) ---------- */
+const PLUG_URL = 'http://127.0.0.1:47310/stream';
+let plug = null;
+function startPlug() {
+  if (state.live) stopLive(false);
+  state.tracks = state.tracks.filter(t => !t.demo);
+  computeScales(); renderList(); rebuild3d();
+  let es;
+  try { es = new EventSource(PLUG_URL); }
+  catch (err) { setStatus('このブラウザでは受信できませんでした。Firefox か Chrome で開いてください。'); return; }
+  plug = { es, map: new Map(), ignore: new Set(), peak: 0.05, n: 0 };
+  $('#plugBtn').textContent = 'プラグイン受信を止める'; $('#plugBtn').classList.add('on');
+  setStatus('Oto-map Send に接続しています…');
+  es.onopen = () => setStatus('Oto-map Send から受信中。DAW で再生すると、プラグインを挿したトラックが色付きで表示されます。');
+  es.onerror = () => { if (plug) setStatus('Oto-map Send につながりません。DAW のトラックにプラグインを挿しているか確認してください(自動で再接続します)。'); };
+  es.onmessage = e => { let m; try { m = JSON.parse(e.data); } catch (err) { return; } if (plug && m && Array.isArray(m.tracks)) applyPlug(m); };
+}
+function stopPlug(silent) {
+  if (!plug) return;
+  plug.es.close(); plug = null;
+  state.tracks = state.tracks.filter(t => !t.plug);
+  $('#plugBtn').textContent = 'プラグイン受信'; $('#plugBtn').classList.remove('on');
+  computeScales(); renderList(); rebuild3d();
+  if (!silent) setStatus('プラグイン受信を止めました。');
+  dirty = true;
+}
+function applyPlug(msg) {
+  const seen = new Set(); let structural = false, mx = 0;
+  for (const d of msg.tracks) {
+    if (!d || typeof d.id !== 'string' || plug.ignore.has(d.id)) continue;
+    seen.add(d.id);
+    const name = String(d.name || 'Track').slice(0, 60);
+    const grp = d.group && d.group !== 'auto' && GROUP_BY_ID[d.group] ? d.group : guessGroup(name);
+    let t = plug.map.get(d.id);
+    if (!t) {
+      t = { id: state.nextId++, pid: d.id, plug: true, name, group: grp, userGroup: false, color: '', on: true, pts: new Float32Array(0),
+        pan: 0, corr: 1, width: 0, db: -90, msL: 0, msR: 0, bands: Array.from({ length: BANDS }, () => ({ pan: 0, db: -120 })) };
+      plug.map.set(d.id, t); state.tracks.push(t); structural = true;
+    }
+    if (t.name !== name) { t.name = name; structural = true; }
+    if (!t.userGroup && t.group !== grp) { t.group = grp; structural = true; }
+    for (const k of ['pan', 'corr', 'width', 'db', 'msL', 'msR']) if (typeof d[k] === 'number' && isFinite(d[k])) t[k] = d[k];
+    if (Array.isArray(d.b)) for (let b = 0; b < BANDS; b++) { t.bands[b].pan = +d.b[b * 2] || 0; t.bands[b].db = isFinite(d.b[b * 2 + 1]) ? +d.b[b * 2 + 1] : -120; }
+    if (Array.isArray(d.p)) {
+      t.pts = Float32Array.from(d.p);
+      for (let i = 0; i < t.pts.length; i += 2) mx = Math.max(mx, Math.hypot(t.pts[i], t.pts[i + 1]));
+    }
+  }
+  for (const [pid, t] of plug.map) if (!seen.has(pid)) { plug.map.delete(pid); state.tracks = state.tracks.filter(x => x !== t); structural = true; }
+  plug.peak = Math.max(0.02, plug.peak * 0.995, mx);
+  if (state.tracks.every(x => x.plug)) state.scale = plug.peak;
+  if (structural) { renderList(); rebuild3d(); }
+  else for (const e of entries) if (e.t.plug) updateEntry(e);
+  if ((plug.n++ % 5) === 0) { state.tracks.forEach(t => { if (t.plug) updateRow(t); }); renderSummary(); }
+  dirty = true;
+}
+$('#plugBtn').addEventListener('click', () => { plug ? stopPlug(false) : startPlug(); });
+
 /* ---------- wiring ---------- */
 $('#file').addEventListener('change', e => { if (e.target.files.length) loadFiles(e.target.files); e.target.value = ''; });
 $('#liveBtn').addEventListener('click', () => { state.live ? stopLive(false) : startLive(); });
 $('#deviceSel').addEventListener('change', e => startLive(e.target.value));
 $('#splitChk').addEventListener('change', () => { if (state.live) startLive($('#deviceSel').value || undefined); });
 $('#demoBtn').addEventListener('click', () => {
+  if (plug) stopPlug(true);
   if (state.live) stopLive(true);
   state.tracks = []; makeDemo(); computeScales(); renderList(); rebuild3d();
   setStatus('サンプル(合成音)を表示中です。ファイルを読み込むとサンプルは消えます。'); dirty = true;
 });
 $('#clearBtn').addEventListener('click', () => {
+  if (plug) stopPlug(true);
   if (state.live) stopLive(true);
   state.tracks = []; computeScales(); renderList(); rebuild3d(); setStatus('すべて消しました。'); dirty = true;
 });
@@ -908,7 +987,7 @@ const rows = $('#rows');
 rows.addEventListener('change', e => {
   const li = e.target.closest('.row'); if (!li) return;
   const t = state.tracks.find(x => x.id === +li.dataset.id); if (!t) return;
-  if (e.target.classList.contains('grp')) { t.group = e.target.value; renderList(); rebuild3d(); dirty = true; return; }
+  if (e.target.classList.contains('grp')) { t.group = e.target.value; t.userGroup = true; renderList(); rebuild3d(); dirty = true; return; }
   t.on = e.target.checked; applyVis3d(); renderSummary(); renderLegend(); dirty = true;
 });
 $('#legend').addEventListener('click', e => {
@@ -923,6 +1002,7 @@ rows.addEventListener('click', e => {
   const b = e.target.closest('.x'); if (!b) return;
   const id = +b.closest('.row').dataset.id;
   const tr = state.tracks.find(t => t.id === id);
+  if (tr && tr.plug && plug) { plug.ignore.add(tr.pid); plug.map.delete(tr.pid); }
   if (tr && tr.live && state.live) {
     state.live.parts = state.live.parts.filter(p => p.track !== tr);
     if (!state.live.parts.length) { stopLive(false); return; }
