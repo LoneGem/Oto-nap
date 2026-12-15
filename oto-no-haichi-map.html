@@ -10,37 +10,16 @@
 <style>
 /* layout idea: a console-style header, one large stage (3D or 2D), then a per-track meter list */
 :root {
-  --bg: #e9edf2;
-  --surface: #ffffff;
-  --ink: #18202e;
-  --muted: #5a6477;
-  --line: #d0d7e2;
-  --accent: #d9480f;
-  --warn: #c92a2a;
-  --font-body: "Zen Kaku Gothic New", "Hiragino Sans", "Yu Gothic", sans-serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
-  color-scheme: light;
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --bg: #11151c;
-    --surface: #1a202b;
-    --ink: #e6ebf3;
-    --muted: #94a0b5;
-    --line: #2d3646;
-    --accent: #ff8a3d;
-    --warn: #ff6b6b;
-    color-scheme: dark;
-  }
-}
-:root[data-theme="dark"] {
-  --bg: #11151c;
-  --surface: #1a202b;
-  --ink: #e6ebf3;
-  --muted: #94a0b5;
-  --line: #2d3646;
+  /* Venus surface theme: warm dark, glass panels over the lander panorama */
+  --bg: #0d0703;
+  --surface: rgba(28, 15, 7, 0.66);
+  --ink: #f7e8d2;
+  --muted: #cfa983;
+  --line: rgba(255, 168, 92, 0.24);
   --accent: #ff8a3d;
   --warn: #ff6b6b;
+  --font-body: "Zen Kaku Gothic New", "Hiragino Sans", "Yu Gothic", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
@@ -48,12 +27,13 @@
 html, body { margin: 0; }
 body {
   background: var(--bg);
+  min-height: 100vh;
   color: var(--ink);
   font-family: var(--font-body);
   font-size: 15px;
   line-height: 1.6;
 }
-.wrap { max-width: 1120px; margin: 0 auto; padding: 24px 16px 56px; display: flex; flex-direction: column; gap: 16px; }
+.wrap { max-width: 1120px; margin: 0 auto; padding: 64px 16px 64px; display: flex; flex-direction: column; gap: 16px; }
 h1 { font-size: 26px; margin: 0; letter-spacing: .02em; text-wrap: balance; }
 h2 { font-size: 15px; margin: 0; }
 .lead { margin: 4px 0 0; color: var(--muted); max-width: 68ch; }
@@ -123,10 +103,49 @@ details { color: var(--muted); }
 details summary { cursor: pointer; color: var(--ink); font-weight: 500; }
 details ul { margin: 8px 0 0; padding-left: 20px; }
 .note { color: var(--warn); margin: 0; }
+/* ---------- Venus background ---------- */
+#venus { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: -3; display: block; }
+.vfx { position: fixed; inset: 0; pointer-events: none; }
+.vfx.shade { z-index: -2; background:
+  radial-gradient(120% 90% at 50% 60%, rgba(0,0,0,0) 30%, rgba(8,3,0,.55) 100%),
+  linear-gradient(180deg, rgba(10,4,0,.35), rgba(10,4,0,.15) 40%, rgba(10,4,0,.55)); }
+.vfx.scan { z-index: -2; opacity: .35; mix-blend-mode: overlay;
+  background: repeating-linear-gradient(0deg, rgba(0,0,0,.55) 0 1px, rgba(0,0,0,0) 1px 3px); }
+.vfx.sweep { z-index: -2; height: 22vh; inset: auto 0 auto 0; top: -22vh;
+  background: linear-gradient(180deg, rgba(255,200,130,0), rgba(255,200,130,.06) 50%, rgba(255,220,165,.13) 82%, rgba(255,200,130,0) 100%);
+  mix-blend-mode: screen; animation: sweep 14s linear infinite; }
+@keyframes sweep { to { transform: translateY(122vh); } }
+.vfx.grain { z-index: -2; opacity: .16; mix-blend-mode: overlay; inset: -50%;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+  animation: grain 0.9s steps(6) infinite; }
+@keyframes grain { 0%{transform:translate(0,0)} 20%{transform:translate(-3%,2%)} 40%{transform:translate(2%,-3%)} 60%{transform:translate(-2%,-1%)} 80%{transform:translate(3%,3%)} 100%{transform:translate(0,0)} }
+.hud { position: fixed; z-index: -1; pointer-events: none; font-family: var(--font-mono); font-size: 11px; letter-spacing: .12em;
+  color: rgba(255, 196, 130, .55); text-transform: uppercase; line-height: 1.5; }
+.hud.tl { top: 14px; left: 16px; } .hud.tr { top: 14px; right: 16px; text-align: right; }
+.hud.bl { bottom: 14px; left: 16px; } .hud.br { bottom: 14px; right: 16px; text-align: right; }
+.hud b { color: rgba(255, 220, 170, .8); font-weight: 500; }
+.hud .blink { animation: blink 1.6s steps(2) infinite; }
+@keyframes blink { 50% { opacity: .2; } }
+@media (max-width: 720px) { .hud.tr, .hud.br { display: none; } }
+@media (prefers-reduced-motion: reduce) { .vfx.sweep, .vfx.grain, .hud .blink { animation: none; } }
+.panel, .sum div, .row, .btn, .seg button, select, .chip { backdrop-filter: blur(10px) saturate(1.1); -webkit-backdrop-filter: blur(10px) saturate(1.1); }
+.panel { box-shadow: 0 10px 40px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,200,140,.06); }
+h1 { font-family: var(--font-mono); font-weight: 500; letter-spacing: .08em; text-shadow: 0 0 18px rgba(255,138,61,.35); }
+.seg button[aria-pressed="true"] { background: var(--accent); color: #1a0d05; }
+
 .splitchk { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); cursor: pointer; }
 </style>
 </head>
 <body>
+<canvas id="venus" aria-hidden="true"></canvas>
+<div class="vfx shade" aria-hidden="true"></div>
+<div class="vfx scan" aria-hidden="true"></div>
+<div class="vfx sweep" aria-hidden="true"></div>
+<div class="vfx grain" aria-hidden="true"></div>
+<div class="hud tl" aria-hidden="true"><b>ВЕНЕРА-13</b> // SURFACE TELEMETRY<br>1982.03.01 · 7.5°S 303°E</div>
+<div class="hud tr" aria-hidden="true">T <b>+457°C</b> · P <b>89 BAR</b><br>CO₂ 96.5% · VIS 0.8 KLX</div>
+<div class="hud bl" aria-hidden="true"><span class="blink">●</span> REC · PANORAMA SCAN 1/2</div>
+<div class="hud br" aria-hidden="true">OTO-MAP / SIGNAL ACQUIRED</div>
 <div class="wrap">
   <div>
     <h1>音の配置マップ</h1>
@@ -940,6 +959,101 @@ init3d();
 makeDemo(); computeScales(); renderList(); rebuild3d();
 setStatus('サンプル(合成音)を表示中です。ファイルを読み込むとサンプルは消えます。');
 requestAnimationFrame(frame);
+})();
+
+/* ---------- Venus background (procedural, after the Venera lander panoramas) ---------- */
+(() => {
+  const cv = document.getElementById('venus'); if (!cv) return;
+  let seed = 1;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+  function paint() {
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const W = window.innerWidth, H = window.innerHeight;
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+    const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    seed = 1982;
+    /* ground base */
+    let gr = g.createLinearGradient(0, 0, 0, H);
+    gr.addColorStop(0, '#6b3a14'); gr.addColorStop(0.45, '#4a240b'); gr.addColorStop(1, '#1e0c03');
+    g.fillStyle = gr; g.fillRect(0, 0, W, H);
+    /* tilted horizon: sky only in the upper corners, like the line-scan camera saw it */
+    const hz = x => { const u = x / W; const d = Math.abs(u - 0.5) * 2; return H * (-0.08 + 0.42 * Math.pow(d, 2.2)); };
+    g.save(); g.beginPath(); g.moveTo(0, 0);
+    for (let x = 0; x <= W; x += 8) g.lineTo(x, hz(x));
+    g.lineTo(W, 0); g.closePath(); g.clip();
+    gr = g.createLinearGradient(0, 0, 0, H * 0.4);
+    gr.addColorStop(0, '#f6d58e'); gr.addColorStop(0.6, '#e9a24f'); gr.addColorStop(1, '#c86f2a');
+    g.fillStyle = gr; g.fillRect(0, 0, W, H);
+    g.restore();
+    /* horizon glow */
+    g.strokeStyle = 'rgba(255,214,150,.35)'; g.lineWidth = 2; g.beginPath();
+    for (let x = 0; x <= W; x += 8) { const y = hz(x); if (x) g.lineTo(x, y); else g.moveTo(x, y); } g.stroke();
+    /* flat basalt slabs, more and bigger toward the bottom (closer to the camera) */
+    const N = Math.round(W * H / 2600);
+    for (let i = 0; i < N; i++) {
+      const x = rnd() * W, y = Math.max(hz(x) + 4, rnd() * H);
+      const depth = Math.min(1, Math.max(0, (y - hz(x)) / (H - hz(x) + 1)));
+      const rx = (6 + rnd() * 34) * (0.25 + depth * 2.2), ry = rx * (0.18 + depth * 0.32);
+      const k = 6 + Math.floor(rnd() * 4), rot = (rnd() - 0.5) * 0.4;
+      g.beginPath();
+      for (let j = 0; j < k; j++) {
+        const a = j / k * Math.PI * 2, r = 0.7 + rnd() * 0.45;
+        const px = Math.cos(a) * rx * r, py = Math.sin(a) * ry * r;
+        const qx = x + px * Math.cos(rot) - py * Math.sin(rot), qy = y + px * Math.sin(rot) + py * Math.cos(rot);
+        j ? g.lineTo(qx, qy) : g.moveTo(qx, qy);
+      }
+      g.closePath();
+      const l = 30 + rnd() * 22 + depth * 8;
+      g.fillStyle = `hsl(${22 + rnd() * 10}, ${48 + rnd() * 18}%, ${l}%)`;
+      g.globalAlpha = 0.35 + depth * 0.4; g.fill();
+      g.globalAlpha = 0.5; g.strokeStyle = 'rgba(20,8,2,.8)'; g.lineWidth = 0.6 + depth * 1.4; g.stroke();
+      if (rnd() < 0.5) { g.globalAlpha = 0.25; g.strokeStyle = 'rgba(255,215,160,.9)'; g.lineWidth = 0.6;
+        g.beginPath(); g.moveTo(x - rx * 0.6, y - ry * 0.5); g.lineTo(x + rx * 0.5, y - ry * 0.7); g.stroke(); }
+      g.globalAlpha = 1;
+    }
+    /* fine regolith speckle */
+    for (let i = 0; i < W * H / 90; i++) {
+      const x = rnd() * W, y = rnd() * H; if (y < hz(x)) continue;
+      g.fillStyle = rnd() < 0.5 ? 'rgba(15,6,1,.35)' : 'rgba(255,200,140,.12)';
+      g.fillRect(x, y, 1.2, 1.2);
+    }
+    /* thick-atmosphere haze: distant ground fades into the glow */
+    g.save(); g.beginPath(); g.moveTo(0, H);
+    for (let x = 0; x <= W; x += 8) g.lineTo(x, hz(x)); g.lineTo(W, H); g.closePath(); g.clip();
+    gr = g.createLinearGradient(0, 0, 0, H * 0.75);
+    gr.addColorStop(0, 'rgba(240,170,90,.75)'); gr.addColorStop(0.35, 'rgba(200,110,45,.35)'); gr.addColorStop(1, 'rgba(120,55,15,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, W, H); g.restore();
+    /* lander ring with its toothed rim along the bottom, seen from above */
+    const cy = H * 1.62, R = H * 0.78;
+    g.save(); g.beginPath(); g.ellipse(W / 2, cy, W * 0.62, R, 0, Math.PI, 2 * Math.PI); g.lineTo(W, H); g.lineTo(0, H); g.closePath();
+    gr = g.createLinearGradient(0, H * 0.82, 0, H);
+    gr.addColorStop(0, '#3c3a36'); gr.addColorStop(0.4, '#23211e'); gr.addColorStop(1, '#0c0b0a');
+    g.fillStyle = gr; g.fill(); g.restore();
+    const teeth = 46;
+    for (let i = 0; i <= teeth; i++) {
+      const a = Math.PI + (i / teeth) * Math.PI;
+      const x = W / 2 + Math.cos(a) * W * 0.62, y = cy + Math.sin(a) * R;
+      if (y > H + 10) continue;
+      const nx = Math.cos(a), ny = Math.sin(a), tw = W * 0.62 * Math.PI / teeth * 0.32, tl = H * 0.05;
+      g.beginPath();
+      g.moveTo(x - ny * tw, y + nx * tw * 0.4); g.lineTo(x + nx * tl * 0.2, y + ny * tl); g.lineTo(x + ny * tw, y - nx * tw * 0.4); g.closePath();
+      g.fillStyle = '#2c2926'; g.fill();
+      g.strokeStyle = 'rgba(255,190,120,.18)'; g.lineWidth = 1; g.stroke();
+    }
+    /* calibration strip on the ring (stylised) */
+    const sw = Math.min(26, W * 0.022), sx = W * 0.62, sy = H - sw * 2.4;
+    ['#efe7d6', '#7a776f', '#2b2a28', '#b5452c', '#3f7a4a', '#2f4f8a'].forEach((c, i) => {
+      g.fillStyle = c; g.globalAlpha = 0.75; g.fillRect(sx + i * sw * 1.15, sy, sw, sw * 1.4);
+    });
+    g.globalAlpha = 1;
+    /* orange cast + soft bloom */
+    g.globalCompositeOperation = 'soft-light';
+    g.fillStyle = 'rgba(255,140,50,.35)'; g.fillRect(0, 0, W, H);
+    g.globalCompositeOperation = 'source-over';
+  }
+  let t = 0;
+  window.addEventListener('resize', () => { clearTimeout(t); t = setTimeout(paint, 150); });
+  paint();
 })();
 </script>
 </body>
