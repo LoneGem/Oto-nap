@@ -212,7 +212,7 @@ h1 { font-family: var(--font-mono); font-weight: 500; letter-spacing: .08em; tex
       <li>相関が0未満のトラックは位相注意です。モノラルにまとめると音が痩せるおそれがあります。</li>
       <li>ステムは同じ書き出しゲインで揃えると、レベルを正しく比べられます。</li>
       <li>「帯域で色分け」をオンにすると、ステレオのライブ入力を4つの帯域(低域、中低域、中域、高域)に分け、帯域ごとに色を付けます。色は目安で、同じ帯域にいる楽器どうしは区別できません。楽器ごとに正確に見るには、ステムを書き出して読み込んでください。</li>
-      <li>プラグイン受信中は、2D表示の定位マップで点を左右にドラッグするか、各トラックの「パン」スライダーを動かすと、DAW の音そのものが左右に動きます(Oto-map Send のパンが変わります。DAW 側のパンはセンターにしておいてください)。スライダーはダブルクリックでセンターに戻ります。</li>
+      <li>プラグイン受信中は、DAW の音そのものを動かせます。3D表示では点をつかんで左右に動かすとパン、手前/奥に動かすと音量が変わります(点のないところをドラッグすると回転)。2D表示の定位マップでは点を左右にドラッグするとパンが変わります。各トラックの「パン」「音量」スライダーでも動かせ、ダブルクリックで元に戻ります。DAW 側のパンはセンターにしておいてください。</li>
       <li>「プラグイン受信」は、DAW の各トラックに挿した Oto-map Send(AU/VST3)から、トラックごとの解析結果を受け取ります。トラック名で色が決まり、プラグイン側で系統を選ぶこともできます。届くのは数値だけで、音声は送られません。通信はこのパソコンの中(127.0.0.1)だけです。</li>
       <li>ライブ入力で左右を見るには、2チャンネルの入力(オーディオインターフェースやループバック)が必要です。マイク1本はモノラルなので、定位は常に中央になります。</li>
     </ul>
@@ -278,6 +278,7 @@ function renderLegend() {
   $('#legend').innerHTML = chips.join('');
 }
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const gainText = g => (g > 0 ? '+' : '') + g.toFixed(1) + ' dB';
 const panText = p => { const a = Math.round(Math.abs(p) * 100); return a < 2 ? 'C' : (p < 0 ? 'L' : 'R') + a; };
 const setStatus = s => { $('#status').textContent = s; };
 
@@ -428,7 +429,8 @@ function renderList() {
         <div><dt>レベル</dt><dd data-k="db"></dd></div>
       </dl>
       <button class="x" type="button" aria-label="${esc(t.name)}を外す">×</button>
-      ${t.plug ? `<label class="panctl">パン(DPの音が動きます)<input type="range" class="pan" min="-100" max="100" step="1" value="${Math.round((t.ctlPan || 0) * 100)}"><output>${panText(t.ctlPan || 0)}</output></label>` : ''}
+      ${t.plug ? `<label class="panctl">パン<input type="range" class="pan" min="-100" max="100" step="1" value="${Math.round((t.ctlPan || 0) * 100)}"><output>${panText(t.ctlPan || 0)}</output></label>
+      <label class="panctl gainctl">音量<input type="range" class="gain" min="-24" max="12" step="0.1" value="${(t.ctlGain || 0).toFixed(1)}"><output>${gainText(t.ctlGain || 0)}</output></label>` : ''}
     </li>`).join('');
   state.tracks.forEach(updateRow);
   renderSummary();
@@ -601,13 +603,54 @@ function init3d() {
   G = { renderer, scene, camera, root, dataGroup, panGroup, wfGroup, wfLines, wfHist, sphereGeo, yaw: -0.6, pitch: 0.35, zoom: 6.4, touched: false, w: 0, h: 0 };
   const el = renderer.domElement;
   let drag = null;
-  el.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY }; G.touched = true; el.setPointerCapture(e.pointerId); el.style.cursor = 'grabbing'; });
+  /* screen position of a point in the data group's local space */
+  const toScreen = v => { const w = v.clone(); G.root.localToWorld(w); w.project(G.camera); return { x: (w.x + 1) / 2 * G.w, y: (1 - w.y) / 2 * G.h }; };
+  const pickPlug = (mx, my) => {
+    let best = null, bd = 20;
+    for (const e of entries) {
+      if (!e.t.plug || !e.grp.visible) continue;
+      for (const sp of e.spheres) {
+        if (!sp.visible) continue;
+        const p = toScreen(sp.position); const d = Math.hypot(p.x - mx, p.y - my);
+        if (d < bd) { bd = d; best = { e, sp }; }
+      }
+    }
+    return best;
+  };
+  el.addEventListener('pointerdown', e => {
+    const r = el.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+    const hit = plug ? pickPlug(mx, my) : null;
+    G.touched = true; el.setPointerCapture(e.pointerId); el.style.cursor = 'grabbing';
+    if (hit) {
+      /* move a track: screen motion is split onto the pan (x) and loudness (z) axes */
+      const o = hit.sp.position.clone();
+      const p0 = toScreen(o), px = toScreen(o.clone().add(new THREE.Vector3(0.1, 0, 0))), pz = toScreen(o.clone().add(new THREE.Vector3(0, 0, 0.1)));
+      drag = { move: true, t: hit.e.t, x0: e.clientX, y0: e.clientY, pan0: hit.e.t.ctlPan || 0, gain0: hit.e.t.ctlGain || 0,
+        ax: { x: (px.x - p0.x) / 0.1, y: (px.y - p0.y) / 0.1 }, az: { x: (pz.x - p0.x) / 0.1, y: (pz.y - p0.y) / 0.1 } };
+      state.hover = hit.e.id; applyVis3d();
+      return;
+    }
+    drag = { x: e.clientX, y: e.clientY };
+  });
   el.addEventListener('pointermove', e => {
-    if (!drag) return;
+    if (!drag) {
+      if (plug) { const r = el.getBoundingClientRect(); el.style.cursor = pickPlug(e.clientX - r.left, e.clientY - r.top) ? 'move' : 'grab'; }
+      return;
+    }
+    if (drag.move) {
+      const dx = e.clientX - drag.x0, dy = e.clientY - drag.y0, A = drag.ax, B = drag.az;
+      const det = A.x * B.y - A.y * B.x;
+      let ux = 0, uz = 0;
+      if (Math.abs(det) > 1e-3) { ux = (dx * B.y - dy * B.x) / det; uz = (A.x * dy - A.y * dx) / det; }
+      else ux = dx / (Math.hypot(A.x, A.y) || 1);
+      if (Math.abs(det) < 0.15 * Math.hypot(A.x, A.y) * Math.hypot(B.x, B.y)) uz = 0;  /* depth axis seen edge-on: pan only */
+      sendCtl(drag.t, { pan: drag.pan0 + ux, gain: drag.gain0 + uz * state.zRange / 4 });
+      return;
+    }
     G.yaw += (e.clientX - drag.x) * 0.008; G.pitch = clamp(G.pitch + (e.clientY - drag.y) * 0.008, -1.4, 1.4);
     drag = { x: e.clientX, y: e.clientY }; dirty = true;
   });
-  const end = () => { drag = null; el.style.cursor = 'grab'; };
+  const end = () => { if (drag && drag.move) { state.hover = -1; applyVis3d(); } drag = null; el.style.cursor = 'grab'; };
   el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
   el.addEventListener('wheel', e => { e.preventDefault(); G.zoom = clamp(G.zoom * (1 + Math.sign(e.deltaY) * 0.08), 3.6, 11); dirty = true; }, { passive: false });
   new ResizeObserver(() => resize3d()).observe(host);
@@ -956,7 +999,11 @@ function applyPlug(msg) {
     if (t.name !== name) { t.name = name; structural = true; }
     if (!t.userGroup && t.group !== grp) { t.group = grp; structural = true; }
     for (const k of ['pan', 'corr', 'width', 'db', 'msL', 'msR']) if (typeof d[k] === 'number' && isFinite(d[k])) t[k] = d[k];
-    if (d.ctl && typeof d.ctl.pan === 'number' && performance.now() - (t.panEditAt || 0) > 600) { t.ctlPan = d.ctl.pan; syncPanCtl(t); }
+    if (d.ctl && performance.now() - (t.panEditAt || 0) > 600) {
+      if (typeof d.ctl.pan === 'number') t.ctlPan = d.ctl.pan;
+      if (typeof d.ctl.gain === 'number') t.ctlGain = d.ctl.gain;
+      syncPanCtl(t);
+    }
     if (Array.isArray(d.b)) for (let b = 0; b < BANDS; b++) { t.bands[b].pan = +d.b[b * 2] || 0; t.bands[b].db = isFinite(d.b[b * 2 + 1]) ? +d.b[b * 2 + 1] : -120; }
     if (Array.isArray(d.p)) {
       t.pts = Float32Array.from(d.p);
@@ -974,32 +1021,38 @@ function applyPlug(msg) {
 function syncPanCtl(t) {
   const li = $(`#rows .row[data-id="${t.id}"]`); if (!li) return;
   const r = li.querySelector('input.pan'), o = li.querySelector('.panctl output');
-  if (r && document.activeElement !== r) r.value = Math.round(t.ctlPan * 100);
-  if (o) o.textContent = panText(t.ctlPan);
+  if (r && document.activeElement !== r) r.value = Math.round((t.ctlPan || 0) * 100);
+  if (o) o.textContent = panText(t.ctlPan || 0);
+  const gr = li.querySelector('input.gain'), go = li.querySelector('.gainctl output');
+  if (gr && document.activeElement !== gr) gr.value = (t.ctlGain || 0).toFixed(1);
+  if (go) go.textContent = gainText(t.ctlGain || 0);
 }
 /* send a pan change to the plugin on that DAW track (throttled per track) */
-function sendPan(t, v) {
-  v = clamp(v, -1, 1); t.ctlPan = v; t.panEditAt = performance.now();
+function sendCtl(t, ch) {
+  if (ch.pan !== undefined) t.ctlPan = clamp(ch.pan, -1, 1);
+  if (ch.gain !== undefined) t.ctlGain = clamp(ch.gain, -24, 12);
+  t.panEditAt = performance.now();
   syncPanCtl(t);
-  const now = performance.now();
-  if (t.panTimer) { t.panQueued = v; return; }
-  const go = val => fetch(`http://127.0.0.1:47310/set?id=${encodeURIComponent(t.pid)}&pan=${val.toFixed(3)}`, { mode: 'cors', cache: 'no-store' }).catch(() => {});
-  go(v);
-  t.panTimer = setTimeout(function tick() {
-    if (t.panQueued !== undefined) { const q = t.panQueued; t.panQueued = undefined; go(q); t.panTimer = setTimeout(tick, 40); }
-    else t.panTimer = null;
+  if (t.ctlTimer) { t.ctlDirty = true; return; }
+  const go = () => fetch(`http://127.0.0.1:47310/set?id=${encodeURIComponent(t.pid)}&pan=${(t.ctlPan || 0).toFixed(3)}&gain=${(t.ctlGain || 0).toFixed(1)}`, { mode: 'cors', cache: 'no-store' }).catch(() => {});
+  go();
+  t.ctlTimer = setTimeout(function tick() {
+    if (t.ctlDirty) { t.ctlDirty = false; go(); t.ctlTimer = setTimeout(tick, 40); }
+    else t.ctlTimer = null;
   }, 40);
 }
+const sendPan = (t, v) => sendCtl(t, { pan: v });
 $('#plugBtn').addEventListener('click', () => { plug ? stopPlug(false) : startPlug(); });
+const rowTrack = el => { const li = el.closest('.row'); return li && state.tracks.find(x => x.id === +li.dataset.id); };
 $('#rows').addEventListener('input', e => {
-  if (!e.target.classList.contains('pan')) return;
-  const li = e.target.closest('.row'); const t = li && state.tracks.find(x => x.id === +li.dataset.id);
-  if (t && t.plug) sendPan(t, e.target.value / 100);
+  const t = rowTrack(e.target); if (!t || !t.plug) return;
+  if (e.target.classList.contains('pan')) sendCtl(t, { pan: e.target.value / 100 });
+  if (e.target.classList.contains('gain')) sendCtl(t, { gain: +e.target.value });
 });
 $('#rows').addEventListener('dblclick', e => {
-  if (!e.target.classList.contains('pan')) return;
-  const li = e.target.closest('.row'); const t = li && state.tracks.find(x => x.id === +li.dataset.id);
-  if (t && t.plug) { e.target.value = 0; sendPan(t, 0); }
+  const t = rowTrack(e.target); if (!t || !t.plug) return;
+  if (e.target.classList.contains('pan')) { e.target.value = 0; sendCtl(t, { pan: 0 }); }
+  if (e.target.classList.contains('gain')) { e.target.value = 0; sendCtl(t, { gain: 0 }); }
 });
 /* drag a plugin track's dot left/right on the 2D placement map */
 let panDrag = null;
