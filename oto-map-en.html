@@ -179,7 +179,7 @@ h1 { font-family: var(--font-mono); font-weight: 500; letter-spacing: .08em; tex
   <section class="panel" id="v3d" aria-label="3D placement map">
     <header><h2>3D placement map</h2><span class="cap">Drag to rotate, scroll to zoom</span></header>
     <div id="stage3d"></div>
-    <p class="cap" id="cap3d">Across = left/right position, up = frequency (lows at the bottom), depth = loudness (closer is louder). Each track is drawn as 24 frequency-band points.</p>
+    <p class="cap" id="cap3d">Across = left/right position, up = frequency (lows at the bottom), depth = loudness (closer is louder). Each track is drawn as 24 frequency-band points. The horizontal line through a point shows how wide that band is (its Side): the longer, the wider. Red points are out of phase between left and right and may thin out or vanish in mono.</p>
   </section>
 
   <section class="panel" id="vSand" aria-label="Sand" hidden>
@@ -330,23 +330,28 @@ function bandsFromBuffers(L, R, sr) {
   for (let i = 0; i < N; i++) win[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / (N - 1));
   const binBand = new Int16Array(N / 2);
   for (let k = 0; k < N / 2; k++) binBand[k] = bandOfFreq(k * sr / N);
-  const EL = new Float64Array(BANDS), ER = new Float64Array(BANDS);
-  const re = new Float64Array(N), im = new Float64Array(N);
-  for (const [ch, E] of [[L, EL], [R, ER]]) {
-    for (let f = 0; f < frames; f++) {
-      const start = n <= N ? 0 : Math.floor(f * (n - N) / Math.max(1, frames - 1));
-      for (let i = 0; i < N; i++) { const idx = start + i; re[i] = idx < n ? ch[idx] * win[i] : 0; im[i] = 0; }
-      fft(re, im);
-      for (let k = 1; k < N / 2; k++) {
-        const b = binBand[k];
-        if (b >= 0) E[b] += (re[k] * re[k] + im[k] * im[k]) / (N * N);
-      }
+  const EL = new Float64Array(BANDS), ER = new Float64Array(BANDS), X = new Float64Array(BANDS);
+  const lr = new Float64Array(N), li = new Float64Array(N), rr = new Float64Array(N), ri = new Float64Array(N);
+  for (let f = 0; f < frames; f++) {
+    const start = n <= N ? 0 : Math.floor(f * (n - N) / Math.max(1, frames - 1));
+    for (let i = 0; i < N; i++) {
+      const idx = start + i, w = win[i];
+      lr[i] = idx < n ? L[idx] * w : 0; li[i] = 0;
+      rr[i] = idx < n ? R[idx] * w : 0; ri[i] = 0;
+    }
+    fft(lr, li); fft(rr, ri);
+    for (let k = 1; k < N / 2; k++) {
+      const b = binBand[k]; if (b < 0) continue;
+      EL[b] += (lr[k] * lr[k] + li[k] * li[k]) / (N * N);
+      ER[b] += (rr[k] * rr[k] + ri[k] * ri[k]) / (N * N);
+      X[b] += (lr[k] * rr[k] + li[k] * ri[k]) / (N * N);   /* in-phase energy shared by L and R */
     }
   }
   const bands = [];
   for (let b = 0; b < BANDS; b++) {
-    const eL = Math.sqrt(EL[b] / frames), eR = Math.sqrt(ER[b] / frames), s = eL + eR;
-    bands.push({ pan: s > 1e-12 ? (eR - eL) / s : 0, db: 10 * Math.log10((EL[b] + ER[b]) / (2 * frames) + 1e-14) });
+    const eL = Math.sqrt(EL[b] / frames), eR = Math.sqrt(ER[b] / frames), s = eL + eR, d = Math.sqrt(EL[b] * ER[b]);
+    bands.push({ pan: s > 1e-12 ? (eR - eL) / s : 0, db: 10 * Math.log10((EL[b] + ER[b]) / (2 * frames) + 1e-14),
+      corr: d > 1e-20 ? clamp(X[b] / d, -1, 1) : 1 });
   }
   return bands;
 }
@@ -679,9 +684,15 @@ function rebuild3d() {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(BANDS * 3), 3));
     grp.add(new THREE.Line(geo, lmat));
+    /* M/S: a horizontal bar per band, as long as that band is wide (Side), red points where it is out of phase */
+    const wgeo = new THREE.BufferGeometry();
+    wgeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(BANDS * 6), 3));
+    const wmat = new THREE.LineBasicMaterial({ color: col, transparent: true, opacity: 0.7 });
+    grp.add(new THREE.LineSegments(wgeo, wmat));
+    const warn = new THREE.MeshBasicMaterial({ color: 0xff3b3b, transparent: true, opacity: 0.95 });
     const spheres = [];
     for (let b = 0; b < BANDS; b++) { const s = new THREE.Mesh(G.sphereGeo, mat); grp.add(s); spheres.push(s); }
-    const e = { id: t.id, t, grp, geo, spheres, mat, lmat };
+    const e = { id: t.id, t, grp, geo, wgeo, wmat, warn, spheres, mat, lmat };
     entries.push(e); G.dataGroup.add(grp); updateEntry(e);
   }
   applyVis3d();
@@ -697,7 +708,14 @@ function updateEntry(e) {
     s.position.set(x, y, z);
     s.scale.setScalar(0.018 + 0.05 * zn);
     s.visible = zn > 0.02;
+    const c = band.corr !== undefined ? band.corr : (e.t.corr !== undefined ? e.t.corr : 1);
+    const half = s.visible ? (1 - c) / 2 : 0;   /* 0 = mono, 0.5 = wide/unrelated, 1 = fully out of phase */
+    const wp = e.wgeo.attributes.position.array, o = b * 6;
+    wp[o] = clamp(x - half, -1.2, 1.2); wp[o + 1] = y; wp[o + 2] = z;
+    wp[o + 3] = clamp(x + half, -1.2, 1.2); wp[o + 4] = y; wp[o + 5] = z;
+    s.material = s.visible && c < -0.05 ? e.warn : e.mat;
   }
+  e.wgeo.attributes.position.needsUpdate = true;
   /* bands outside a live region: fold the connecting line onto the nearest band inside it */
   if (e.t.live) {
     const ok = b => e.t.bands[b].db > -119;
@@ -739,12 +757,12 @@ function applyVis3d() {
     G.dataGroup.visible = !wf; G.panGroup.visible = !wf; G.wfGroup.visible = wf;
     $('#cap3d').textContent = wf
       ? 'Across = frequency (lows on the left), up = level, depth = time (newest in front). The input is mono, so left/right position cannot be shown.'
-      : 'Across = left/right position, up = frequency (lows at the bottom), depth = loudness (closer is louder). Each track is drawn as 24 frequency-band points.';
+      : 'Across = left/right position, up = frequency (lows at the bottom), depth = loudness (closer is louder). Each track is drawn as 24 frequency-band points. The horizontal line through a point shows how wide that band is (its Side): the longer, the wider. Red points are out of phase between left and right and may thin out or vanish in mono.';
   }
   for (const e of entries) {
     e.grp.visible = e.t.on;
     const a = state.hover < 0 || state.hover === e.id;
-    e.mat.opacity = a ? 0.95 : 0.1; e.lmat.opacity = a ? 0.4 : 0.05;
+    e.mat.opacity = a ? 0.95 : 0.1; e.lmat.opacity = a ? 0.4 : 0.05; e.wmat.opacity = a ? 0.7 : 0.06; e.warn.opacity = a ? 0.95 : 0.15;
   }
   dirty = true;
 }
@@ -1005,6 +1023,7 @@ function applyPlug(msg) {
       syncPanCtl(t);
     }
     if (Array.isArray(d.b)) for (let b = 0; b < BANDS; b++) { t.bands[b].pan = +d.b[b * 2] || 0; t.bands[b].db = isFinite(d.b[b * 2 + 1]) ? +d.b[b * 2 + 1] : -120; }
+    if (Array.isArray(d.c)) for (let b = 0; b < BANDS; b++) t.bands[b].corr = isFinite(d.c[b]) ? clamp(+d.c[b], -1, 1) : undefined;
     if (Array.isArray(d.p)) {
       t.pts = Float32Array.from(d.p);
       for (let i = 0; i < t.pts.length; i += 2) mx = Math.max(mx, Math.hypot(t.pts[i], t.pts[i + 1]));
