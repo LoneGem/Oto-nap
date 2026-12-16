@@ -1,0 +1,1254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sound Placement Map</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* layout idea: a console-style header, one large stage (3D or 2D), then a per-track meter list */
+:root {
+  /* Venus surface theme: warm dark, glass panels over the lander panorama */
+  --bg: #0d0703;
+  --surface: rgba(28, 15, 7, 0.66);
+  --ink: #f7e8d2;
+  --muted: #cfa983;
+  --line: rgba(255, 168, 92, 0.24);
+  --accent: #ff8a3d;
+  --warn: #ff6b6b;
+  --font-body: "Zen Kaku Gothic New", "Hiragino Sans", "Yu Gothic", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; }
+body {
+  background: var(--bg);
+  min-height: 100vh;
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 15px;
+  line-height: 1.6;
+}
+.wrap { max-width: 1120px; margin: 0 auto; padding: 64px 16px 64px; display: flex; flex-direction: column; gap: 16px; }
+h1 { font-size: 26px; margin: 0; letter-spacing: .02em; text-wrap: balance; }
+h2 { font-size: 15px; margin: 0; }
+.lead { margin: 4px 0 0; color: var(--muted); max-width: 68ch; }
+.bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.btn {
+  appearance: none; border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+  font: inherit; font-weight: 500; padding: 8px 14px; border-radius: 8px; cursor: pointer;
+}
+.btn:hover { border-color: var(--accent); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.on { background: var(--surface); border-color: var(--warn); color: var(--warn); }
+.btn:focus-visible, input:focus-visible + .sw, select:focus-visible, .row:focus-visible, .file-label:focus-within {
+  outline: 2px solid var(--accent); outline-offset: 2px;
+}
+.file-label { display: inline-flex; }
+.file-label input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+select { font: inherit; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); max-width: 100%; }
+#status { margin: 0; min-height: 1.6em; color: var(--muted); }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; align-self: flex-start; }
+.seg button { border: 0; background: var(--surface); color: var(--muted); font: inherit; padding: 7px 18px; cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--ink); color: var(--surface); }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+.panel header { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 6px; flex-wrap: wrap; }
+.cap { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
+#stage3d { height: clamp(340px, 62vh, 560px); position: relative; }
+#stage3d canvas { width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+.grid2 { display: grid; grid-template-columns: 1.15fr 1fr; gap: 16px; }
+@media (max-width: 820px) { .grid2 { grid-template-columns: 1fr; } }
+#stage2d { width: 100%; height: 380px; display: block; touch-action: none; }
+#stage2d.grab { cursor: grab; } #stage2d.grabbing { cursor: grabbing; }
+.panctl { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--muted); }
+.panctl input[type=range] { flex: 1; accent-color: var(--accent); }
+.panctl output { font-family: var(--font-mono); min-width: 3.5em; color: var(--ink); }
+#sand { width: 100%; max-width: 560px; aspect-ratio: 1 / 1; display: block; margin: 0 auto; border-radius: 8px; background: #141922; }
+#ms { width: 100%; aspect-ratio: 1 / 1; max-height: 460px; display: block; margin: 0 auto; }
+.sum { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+.sum div { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.sum dt { color: var(--muted); font-size: 12px; }
+.sum dd { margin: 0; font-family: var(--font-mono); font-size: 18px; }
+#rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.row {
+  display: grid; grid-template-columns: minmax(150px, 1.2fr) 3fr auto; gap: 12px; align-items: center;
+  padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface);
+}
+.row.hot { border-color: var(--accent); }
+.legend { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; border-radius: 18px; padding: 5px 14px; cursor: pointer; }
+.chip[aria-pressed="true"] { border-color: var(--accent); }
+.chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.dot { width: 12px; height: 12px; border-radius: 50%; background: var(--c); }
+.head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.grp { font-size: 12px; padding: 3px 6px; }
+.vis { display: flex; align-items: center; gap: 10px; cursor: pointer; min-width: 0; }
+.vis input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.sw { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--c); background: var(--c); flex: none; }
+.vis input:not(:checked) + .sw { background: transparent; }
+.nm { overflow-wrap: anywhere; font-weight: 500; }
+.m { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 0; }
+.m dt { color: var(--muted); font-size: 11px; }
+.m dd { margin: 0; font-family: var(--font-mono); font-size: 13px; }
+.wbar { display: inline-block; width: 44px; height: 6px; background: var(--line); border-radius: 3px; vertical-align: middle; margin-right: 6px; overflow: hidden; }
+.wbar i { display: block; height: 100%; background: var(--accent); }
+.pill { margin-left: 6px; font-family: var(--font-body); font-size: 11px; color: #fff; background: var(--warn); border-radius: 10px; padding: 1px 7px; }
+.x { border: 0; background: transparent; color: var(--muted); font-size: 20px; cursor: pointer; line-height: 1; padding: 4px 8px; }
+.x:hover { color: var(--warn); }
+@media (max-width: 640px) {
+  .row { grid-template-columns: 1fr auto; }
+  .m { grid-column: 1 / -1; grid-template-columns: repeat(2, 1fr); }
+}
+details { color: var(--muted); }
+details summary { cursor: pointer; color: var(--ink); font-weight: 500; }
+details ul { margin: 8px 0 0; padding-left: 20px; }
+.note { color: var(--warn); margin: 0; }
+/* ---------- Venus background ---------- */
+#venus { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: -3; display: block; }
+.vfx { position: fixed; inset: 0; pointer-events: none; }
+.vfx.shade { z-index: -2; background:
+  radial-gradient(120% 90% at 50% 60%, rgba(0,0,0,0) 30%, rgba(8,3,0,.55) 100%),
+  linear-gradient(180deg, rgba(10,4,0,.35), rgba(10,4,0,.15) 40%, rgba(10,4,0,.55)); }
+.vfx.scan { z-index: -2; opacity: .35; mix-blend-mode: overlay;
+  background: repeating-linear-gradient(0deg, rgba(0,0,0,.55) 0 1px, rgba(0,0,0,0) 1px 3px); }
+.vfx.sweep { z-index: -2; height: 22vh; inset: auto 0 auto 0; top: -22vh;
+  background: linear-gradient(180deg, rgba(255,200,130,0), rgba(255,200,130,.06) 50%, rgba(255,220,165,.13) 82%, rgba(255,200,130,0) 100%);
+  mix-blend-mode: screen; animation: sweep 14s linear infinite; }
+@keyframes sweep { to { transform: translateY(122vh); } }
+.vfx.grain { z-index: -2; opacity: .16; mix-blend-mode: overlay; inset: -50%;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+  animation: grain 0.9s steps(6) infinite; }
+@keyframes grain { 0%{transform:translate(0,0)} 20%{transform:translate(-3%,2%)} 40%{transform:translate(2%,-3%)} 60%{transform:translate(-2%,-1%)} 80%{transform:translate(3%,3%)} 100%{transform:translate(0,0)} }
+.hud { position: fixed; z-index: -1; pointer-events: none; font-family: var(--font-mono); font-size: 11px; letter-spacing: .12em;
+  color: rgba(255, 196, 130, .55); text-transform: uppercase; line-height: 1.5; }
+.hud.tl { top: 14px; left: 16px; } .hud.tr { top: 14px; right: 16px; text-align: right; }
+.hud.bl { bottom: 14px; left: 16px; } .hud.br { bottom: 14px; right: 16px; text-align: right; }
+.hud b { color: rgba(255, 220, 170, .8); font-weight: 500; }
+.hud .blink { animation: blink 1.6s steps(2) infinite; }
+@keyframes blink { 50% { opacity: .2; } }
+@media (max-width: 720px) { .hud.tr, .hud.br { display: none; } }
+@media (prefers-reduced-motion: reduce) { .vfx.sweep, .vfx.grain, .hud .blink { animation: none; } }
+.panel, .sum div, .row, .btn, .seg button, select, .chip { backdrop-filter: blur(10px) saturate(1.1); -webkit-backdrop-filter: blur(10px) saturate(1.1); }
+.panel { box-shadow: 0 10px 40px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,200,140,.06); }
+h1 { font-family: var(--font-mono); font-weight: 500; letter-spacing: .08em; text-shadow: 0 0 18px rgba(255,138,61,.35); }
+.seg button[aria-pressed="true"] { background: var(--accent); color: #1a0d05; }
+
+.splitchk { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); cursor: pointer; }
+</style>
+</head>
+<body>
+<canvas id="venus" aria-hidden="true"></canvas>
+<div class="vfx shade" aria-hidden="true"></div>
+<div class="vfx scan" aria-hidden="true"></div>
+<div class="vfx sweep" aria-hidden="true"></div>
+<div class="vfx grain" aria-hidden="true"></div>
+<div class="hud tl" aria-hidden="true"><b>ВЕНЕРА-13</b> // SURFACE TELEMETRY<br>1982.03.01 · 7.5°S 303°E</div>
+<div class="hud tr" aria-hidden="true">T <b>+457°C</b> · P <b>89 BAR</b><br>CO₂ 96.5% · VIS 0.8 KLX</div>
+<div class="hud bl" aria-hidden="true"><span class="blink">●</span> REC · PANORAMA SCAN 1/2</div>
+<div class="hud br" aria-hidden="true">OTO-MAP / SIGNAL ACQUIRED</div>
+<div class="wrap">
+  <div>
+    <h1>Sound Placement Map</h1>
+    <p class="lead">Load stems (kick, snare, vocals, guitar and so on) or connect a live input to see where each track sits left to right, how each frequency range is panned, and how wide it is in Mid/Side. Audio is processed only inside this browser and is never uploaded.</p>
+  </div>
+
+  <div class="bar">
+    <button class="btn primary" id="liveBtn" type="button">Start live input</button>
+    <button class="btn" id="plugBtn" type="button">Plug-in receive</button>
+    <label class="file-label btn" for="file">Choose files
+      <input type="file" id="file" accept="audio/*" multiple>
+    </label>
+    <label class="splitchk"><input type="checkbox" id="splitChk" checked> Colour by band</label>
+    <select id="deviceSel" aria-label="Input device" hidden></select>
+    <button class="btn" id="demoBtn" type="button">Back to sample</button>
+    <button class="btn" id="clearBtn" type="button">Clear all</button>
+  </div>
+  <p id="status" role="status"></p>
+  <p class="note" id="threeNote" hidden>Could not load the 3D library. Please use the 2D view.</p>
+
+  <div class="seg" role="group" aria-label="Switch view">
+    <button type="button" id="seg3d" aria-pressed="true">3D</button>
+    <button type="button" id="seg2d" aria-pressed="false">2D</button>
+    <button type="button" id="segSand" aria-pressed="false">Sand</button>
+  </div>
+
+  <section class="panel" id="v3d" aria-label="3D placement map">
+    <header><h2>3D placement map</h2><span class="cap">Drag to rotate, scroll to zoom</span></header>
+    <div id="stage3d"></div>
+    <p class="cap" id="cap3d">Across = left/right position, up = frequency (lows at the bottom), depth = loudness (closer is louder). Each track is drawn as 24 frequency-band points.</p>
+  </section>
+
+  <section class="panel" id="vSand" aria-label="Sand" hidden>
+    <header><h2>Sand patterns (Chladni figures)</h2><span class="cap" id="sandInfo"></span></header>
+    <canvas id="sand"></canvas>
+    <p class="cap">When a plate is vibrated by a speaker, sand gathers on the lines that do not move (the nodes) and forms a pattern. This recreates it from the main frequency of the sound: low sounds make coarse patterns, high sounds fine ones. With files loaded, hover over a track or select its row to see that track's pattern.</p>
+  </section>
+
+  <div class="grid2" id="v2d" hidden>
+    <section class="panel" aria-label="Pan map">
+      <header><h2>Pan map</h2></header>
+      <canvas id="stage2d"></canvas>
+      <p class="cap">Across = left/right position, up = average level. A horizontal smear means the left and right channels differ (a wide sound).</p>
+    </section>
+    <section class="panel" aria-label="Mid/Side map">
+      <header><h2>Mid / Side map</h2></header>
+      <canvas id="ms"></canvas>
+      <p class="cap">Up = Mid (L+R), across = Side (L−R). The closer to the vertical line, the more mono; the lower half means out of phase.</p>
+    </section>
+  </div>
+
+  <dl class="sum" id="sum"></dl>
+  <div class="legend" id="legend" role="group" aria-label="Filter by instrument family"></div>
+  <ul id="rows"></ul>
+
+  <details>
+    <summary>How to read it</summary>
+    <ul>
+      <li>Position is an estimate from the L/R amplitude ratio and will not match your DAW's pan numbers exactly.</li>
+      <li>Tracks with a correlation below 0 have a phase warning: they may thin out when summed to mono.</li>
+      <li>Export all stems at the same gain so their levels can be compared fairly.</li>
+      <li>With "Colour by band" on, a stereo live input is split into four bands (low, low-mid, mid, high), each with its own colour. The colours are only a guide: instruments sharing a band cannot be told apart. To see each instrument exactly, export and load stems.</li>
+      <li>While receiving from the plug-in you can move the DAW's actual sound. In 3D, grab a point and move it left/right to pan, or forward/back to change volume (drag empty space to rotate). In the 2D pan map, drag a point left/right to pan. Each track's Pan and Volume sliders work too; double-click to reset. Keep the DAW's own pan at centre.</li>
+      <li>"Plug-in receive" takes per-track analysis from Oto-map Send (AU/VST3) inserted on each DAW track. Colours follow the track name, or you can pick the family in the plug-in. Only numbers are sent, never audio, and only within this computer (127.0.0.1).</li>
+      <li>To see left/right with live input you need a 2-channel input (an audio interface or a loopback driver). A single microphone is mono, so it always sits in the centre.</li>
+    </ul>
+  </details>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(() => {
+'use strict';
+const $ = s => document.querySelector(s);
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* ---------- constants ---------- */
+const BANDS = 24, FMIN = 40, FMAX = 16000, WF_BANDS = 64, WF_N = 40;
+const bandEdges = Array.from({ length: BANDS + 1 }, (_, i) => FMIN * Math.pow(FMAX / FMIN, i / BANDS));
+const bandCenter = i => Math.sqrt(bandEdges[i] * bandEdges[i + 1]);
+const yOfFreq = f => (Math.log(f / FMIN) / Math.log(FMAX / FMIN)) * 2 - 1;
+const bandOfFreq = f => (f < FMIN || f >= FMAX) ? -1 : Math.floor(Math.log(f / FMIN) / Math.log(FMAX / FMIN) * BANDS);
+
+const state = { tracks: [], nextId: 1, hover: -1, view: '3d', scale: 0.5, zTop: -24, zRange: 54, live: null };
+let dirty = true;
+
+/* instrument groups: colour by family, shade by track */
+const GROUPS = [
+  { id: 'drums', name: 'Drums', hue: 28, re: /kick|snare|hat|\bhh\b|\boh\b|overhead|\btom|cymbal|crash|ride|drum|perc|clap|キック|スネア|ハイハット|ドラム|タム|シンバル|パーカッション/i },
+  { id: 'bass', name: 'Bass', hue: 212, re: /bass|808|\bsub\b|ベース/i },
+  { id: 'vocal', name: 'Vocals', hue: 340, re: /vox|vocal|\bvo\b|voice|choir|\bbv\b|ボーカル|ヴォーカル|歌|コーラス|声/i },
+  { id: 'guitar', name: 'Guitar', hue: 135, re: /gtr|guitar|ギター/i },
+  { id: 'keys', name: 'Keys & synths', hue: 280, re: /key|piano|synth|pad|organ|rhodes|arp|鍵盤|ピアノ|シンセ|パッド|オルガン/i },
+  { id: 'other', name: 'Other', hue: 215, re: null }
+];
+/* live input split into frequency regions (colour = rough guess of what lives there) */
+const REGIONS = [
+  { name: 'Low (kick, bass)', group: 'bass', lo: 0, hi: 150 },
+  { name: 'Low-mid (body, keys)', group: 'keys', lo: 150, hi: 600 },
+  { name: 'Mid (vocals, guitar)', group: 'vocal', lo: 600, hi: 4000 },
+  { name: 'High (cymbals, air)', group: 'drums', lo: 4000, hi: Infinity }
+];
+const GROUP_BY_ID = Object.fromEntries(GROUPS.map(g => [g.id, g]));
+const guessGroup = name => { const g = GROUPS.find(x => x.re && x.re.test(name)); return g ? g.id : 'other'; };
+const groupColor = g => g.id === 'other' ? 'hsl(215, 14%, 60%)' : `hsl(${g.hue}, 75%, 52%)`;
+function assignColors() {
+  const cnt = {};
+  for (const t of state.tracks) {
+    const g = GROUP_BY_ID[t.group] || GROUP_BY_ID.other;
+    const r = cnt[g.id] || 0; cnt[g.id] = r + 1;
+    t.color = g.id === 'other'
+      ? `hsl(215, ${14 + (r % 3) * 4}%, ${52 + (r % 4) * 7}%)`
+      : `hsl(${g.hue}, ${78 - (r % 3) * 10}%, ${46 + (r % 4) * 7}%)`;
+  }
+}
+function renderLegend() {
+  const counts = {};
+  state.tracks.forEach(t => { counts[t.group] = (counts[t.group] || 0) + 1; });
+  const vis = state.tracks.filter(t => t.on);
+  const chips = GROUPS.filter(g => counts[g.id]).map(g => {
+    const only = vis.length > 0 && vis.length === counts[g.id] && vis.every(t => t.group === g.id);
+    return `<button class="chip" type="button" data-g="${g.id}" aria-pressed="${only}"><span class="dot" style="--c:${groupColor(g)}"></span>${g.name} ${counts[g.id]}</button>`;
+  });
+  if (chips.length > 1) chips.push('<button class="chip" type="button" data-g="all">Show all</button>');
+  $('#legend').innerHTML = chips.join('');
+}
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const gainText = g => (g > 0 ? '+' : '') + g.toFixed(1) + ' dB';
+const panText = p => { const a = Math.round(Math.abs(p) * 100); return a < 2 ? 'C' : (p < 0 ? 'L' : 'R') + a; };
+const setStatus = s => { $('#status').textContent = s; };
+
+/* ---------- analysis ---------- */
+function analyzeBlock(L, R) {
+  const n = L.length;
+  let sL = 0, sR = 0, sLR = 0;
+  for (let i = 0; i < n; i++) { const l = L[i], r = R[i]; sL += l * l; sR += r * r; sLR += l * r; }
+  const rmsL = Math.sqrt(sL / n), rmsR = Math.sqrt(sR / n);
+  const pan = (rmsL + rmsR) > 1e-9 ? (rmsR - rmsL) / (rmsR + rmsL) : 0;
+  const den = Math.sqrt(sL * sR);
+  const corr = den > 1e-12 ? clamp(sLR / den, -1, 1) : 1;
+  const ms = (sL + sR) / (2 * n);
+  return { pan, corr, width: (1 - corr) / 2, db: 10 * Math.log10(ms + 1e-12), msL: sL / n, msR: sR / n };
+}
+function samplePts(L, R, N) {
+  const n = L.length, m = Math.min(N, n), out = new Float32Array(m * 2);
+  for (let k = 0; k < m; k++) {
+    const i = Math.min(n - 1, Math.floor((k + Math.random()) * n / m));
+    out[2 * k] = L[i]; out[2 * k + 1] = R[i];
+  }
+  return out;
+}
+function fft(re, im) {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; }
+  }
+  for (let len = 2; len <= n; len <<= 1) {
+    const ang = -2 * Math.PI / len, wr = Math.cos(ang), wi = Math.sin(ang), h = len >> 1;
+    for (let i = 0; i < n; i += len) {
+      let cr = 1, ci = 0;
+      for (let k = 0; k < h; k++) {
+        const a = i + k, b = a + h;
+        const vr = re[b] * cr - im[b] * ci, vi = re[b] * ci + im[b] * cr;
+        re[b] = re[a] - vr; im[b] = im[a] - vi; re[a] += vr; im[a] += vi;
+        const nc = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = nc;
+      }
+    }
+  }
+}
+function bandsFromBuffers(L, R, sr) {
+  const N = 4096, n = L.length;
+  const frames = Math.max(1, Math.min(40, Math.floor((n - N) / N) + 1));
+  const win = new Float64Array(N);
+  for (let i = 0; i < N; i++) win[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / (N - 1));
+  const binBand = new Int16Array(N / 2);
+  for (let k = 0; k < N / 2; k++) binBand[k] = bandOfFreq(k * sr / N);
+  const EL = new Float64Array(BANDS), ER = new Float64Array(BANDS);
+  const re = new Float64Array(N), im = new Float64Array(N);
+  for (const [ch, E] of [[L, EL], [R, ER]]) {
+    for (let f = 0; f < frames; f++) {
+      const start = n <= N ? 0 : Math.floor(f * (n - N) / Math.max(1, frames - 1));
+      for (let i = 0; i < N; i++) { const idx = start + i; re[i] = idx < n ? ch[idx] * win[i] : 0; im[i] = 0; }
+      fft(re, im);
+      for (let k = 1; k < N / 2; k++) {
+        const b = binBand[k];
+        if (b >= 0) E[b] += (re[k] * re[k] + im[k] * im[k]) / (N * N);
+      }
+    }
+  }
+  const bands = [];
+  for (let b = 0; b < BANDS; b++) {
+    const eL = Math.sqrt(EL[b] / frames), eR = Math.sqrt(ER[b] / frames), s = eL + eR;
+    bands.push({ pan: s > 1e-12 ? (eR - eL) / s : 0, db: 10 * Math.log10((EL[b] + ER[b]) / (2 * frames) + 1e-14) });
+  }
+  return bands;
+}
+function addTrack(name, L, R, sr, extra) {
+  const st = analyzeBlock(L, R);
+  const id = state.nextId++;
+  state.tracks.push(Object.assign({ id, name, group: guessGroup(name), color: '', on: true, pts: samplePts(L, R, 3500), bands: bandsFromBuffers(L, R, sr) }, st, extra || {}));
+}
+
+/* ---------- demo tracks (synthetic) ---------- */
+function makeDemo() {
+  const sr = 44100, n = sr * 4, T = Math.PI * 2;
+  const mk = () => ({ L: new Float32Array(n), R: new Float32Array(n) });
+  const put = (o, i, s, p) => { const a = (p + 1) * Math.PI / 4; o.L[i] = s * Math.cos(a); o.R[i] = s * Math.sin(a); };
+  const kick = mk(), snare = mk(), hat = mk(), vox = mk(), gl = mk(), gr = mk(), pad = mk();
+  let vph = 0, lpL = 0, lpR = 0, prevN = 0;
+  const chordL = [196, 247, 294], chordR = [165, 220, 262];
+  for (let i = 0; i < n; i++) {
+    const t = i / sr;
+    const tb = t % 0.5;
+    put(kick, i, Math.sin(T * (45 * tb + 3 * (1 - Math.exp(-30 * tb)))) * Math.exp(-tb * 9) * 0.9, 0);
+    const ts = (t + 0.5) % 1;
+    const sn = ts < 0.3 ? ((Math.random() * 2 - 1) * Math.exp(-ts * 18) * 0.5 + Math.sin(T * 190 * ts) * Math.exp(-ts * 25) * 0.4) : 0;
+    put(snare, i, sn, -0.18);
+    const th = t % 0.25, nz = Math.random() * 2 - 1;
+    put(hat, i, (nz - prevN) * Math.exp(-th * 60) * 0.25, 0.4);
+    prevN = nz;
+    const f = [220, 247, 196, 262][Math.floor(t) % 4] * (1 + 0.012 * Math.sin(T * 5.5 * t));
+    vph += T * f / sr;
+    let v = 0; for (let h = 1; h <= 10; h++) v += Math.sin(h * vph) * Math.exp(-h * 0.25) * 0.3;
+    put(vox, i, v * (0.6 + 0.4 * Math.sin(T * 2 * t)), 0);
+    const tg = t % 0.5, tg2 = (t + 0.25) % 0.5;
+    let a = 0, b = 0;
+    for (const fr of chordL) for (let h = 1; h <= 6; h++) a += Math.sin(T * fr * h * t) / h;
+    for (const fr of chordR) for (let h = 1; h <= 6; h++) b += Math.sin(T * fr * h * t) / h;
+    put(gl, i, a * Math.exp(-tg * 3) * 0.05, -0.85);
+    put(gr, i, b * Math.exp(-tg2 * 3) * 0.05, 0.85);
+    const nL = Math.random() * 2 - 1, nR = Math.random() * 2 - 1;
+    lpL += 0.05 * (nL - lpL); lpR += 0.05 * (nR - lpR);
+    let pl = 0, pr = 0;
+    for (let h = 1; h <= 5; h++) {
+      pl += Math.sin(T * 130.8 * 1.012 * h * t) / h + Math.sin(T * 196 * 0.99 * h * t + 1) / h;
+      pr += Math.sin(T * 130.8 * 0.988 * h * t + 2) / h + Math.sin(T * 196 * 1.01 * h * t + 3) / h;
+    }
+    pad.L[i] = pl * 0.05 + lpL * 0.35; pad.R[i] = pr * 0.05 + lpR * 0.35;
+  }
+  const list = [['Kick', kick], ['Snare', snare], ['Hi-hat', hat], ['Vocals', vox], ['Guitar L', gl], ['Guitar R', gr], ['Pad', pad]];
+  for (const [nm, o] of list) addTrack(nm, o.L, o.R, sr, { demo: true });
+}
+
+/* ---------- scale ---------- */
+function computeScales() {
+  const mags = [];
+  let maxDb = -Infinity;
+  for (const t of state.tracks) {
+    if (t.live || t.plug) continue;
+    for (let i = 0; i < t.pts.length; i += 2) mags.push(Math.hypot(t.pts[i], t.pts[i + 1]));
+    if (t.bands) for (const b of t.bands) if (b.db > maxDb) maxDb = b.db;
+  }
+  if (mags.length) { mags.sort((a, b) => a - b); state.scale = Math.max(1e-3, mags[Math.floor(mags.length * 0.995)] || 1); }
+  else state.scale = 0.3;
+  if (isFinite(maxDb)) { state.zTop = Math.ceil((maxDb + 2) / 6) * 6; state.zRange = 54; }
+  else { state.zTop = -24; state.zRange = 60; }
+}
+
+/* ---------- list + summary ---------- */
+function renderList() {
+  assignColors();
+  const ul = $('#rows');
+  ul.innerHTML = state.tracks.map(t => `
+    <li class="row" data-id="${t.id}" tabindex="0">
+      <div class="head">
+        <label class="vis"><input type="checkbox" id="vis-${t.id}" ${t.on ? 'checked' : ''}><span class="sw" style="--c:${t.color}"></span><span class="nm">${esc(t.name)}${t.demo ? ' (sample)' : ''}</span></label>
+        <select class="grp" aria-label="Family of ${esc(t.name)}">${GROUPS.map(g => `<option value="${g.id}" ${g.id === t.group ? 'selected' : ''}>${g.name}</option>`).join('')}</select>
+      </div>
+      <dl class="m">
+        <div><dt>Pan</dt><dd data-k="pan"></dd></div>
+        <div><dt>Width</dt><dd data-k="width"></dd></div>
+        <div><dt>Correlation</dt><dd data-k="corr"></dd></div>
+        <div><dt>Level</dt><dd data-k="db"></dd></div>
+      </dl>
+      <button class="x" type="button" aria-label="Remove ${esc(t.name)}">×</button>
+      ${t.plug ? `<label class="panctl">Pan<input type="range" class="pan" min="-100" max="100" step="1" value="${Math.round((t.ctlPan || 0) * 100)}"><output>${panText(t.ctlPan || 0)}</output></label>
+      <label class="panctl gainctl">Volume<input type="range" class="gain" min="-24" max="12" step="0.1" value="${(t.ctlGain || 0).toFixed(1)}"><output>${gainText(t.ctlGain || 0)}</output></label>` : ''}
+    </li>`).join('');
+  state.tracks.forEach(updateRow);
+  renderSummary();
+  renderLegend();
+}
+function updateRow(t) {
+  const li = $(`#rows .row[data-id="${t.id}"]`);
+  if (!li) return;
+  const set = (k, html) => { const e = li.querySelector(`[data-k="${k}"]`); if (e) e.innerHTML = html; };
+  set('pan', panText(t.pan));
+  set('width', `<span class="wbar"><i style="width:${Math.round(t.width * 100)}%"></i></span>${Math.round(t.width * 100)}%`);
+  set('corr', (t.corr >= 0 ? '+' : '') + t.corr.toFixed(2) + (t.corr < 0 ? '<span class="pill">Phase warning</span>' : ''));
+  set('db', t.db.toFixed(1) + ' dB');
+}
+function renderSummary() {
+  const vis = state.tracks.filter(t => t.on);
+  const eL = vis.reduce((a, t) => a + t.msL, 0), eR = vis.reduce((a, t) => a + t.msR, 0);
+  const lp = eL + eR > 0 ? Math.round(eL / (eL + eR) * 100) : 50;
+  const bad = vis.filter(t => t.corr < 0);
+  $('#sum').innerHTML = `
+    <div><dt>Tracks shown</dt><dd>${vis.length} / ${state.tracks.length}</dd></div>
+    <div><dt>L/R energy</dt><dd>L ${lp}% : R ${100 - lp}%</dd></div>
+    <div><dt>Phase warning</dt><dd title="${esc(bad.map(t => t.name).join(', '))}">${bad.length} tracks</dd></div>`;
+}
+
+/* ---------- 2D drawing ---------- */
+function themeColors() {
+  const cs = getComputedStyle(document.documentElement);
+  const v = n => cs.getPropertyValue(n).trim();
+  return { ink: v('--ink'), muted: v('--muted'), line: v('--line'), surface: v('--surface') };
+}
+function fit(c) {
+  const r = c.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  const w = Math.max(10, Math.round(r.width)), h = Math.max(10, Math.round(r.height));
+  if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
+  const g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return { g, w, h };
+}
+let stageHits = [];
+let stageGeom = { l: 46, pw: 300 };
+function drawStage() {
+  const { g, w, h } = fit($('#stage2d')); const T = themeColors();
+  g.clearRect(0, 0, w, h);
+  const m = { l: 46, r: 16, t: 22, b: 34 }, pw = w - m.l - m.r, ph = h - m.t - m.b, RANGE = 42;
+  stageGeom = { l: m.l, pw };
+  const vis = state.tracks.filter(t => t.on);
+  const maxDb = state.tracks.length ? Math.max(...state.tracks.map(t => t.db)) : 0;
+  const top = Math.ceil((maxDb + 3) / 6) * 6;
+  g.font = '11px "IBM Plex Mono", monospace'; g.textBaseline = 'middle';
+  g.strokeStyle = T.line; g.fillStyle = T.muted; g.lineWidth = 1;
+  g.textAlign = 'right';
+  for (let db = top; db >= top - RANGE; db -= 6) {
+    const y = m.t + (top - db) / RANGE * ph;
+    g.beginPath(); g.moveTo(m.l, y); g.lineTo(m.l + pw, y); g.stroke();
+    g.fillText(String(db), m.l - 6, y);
+  }
+  g.fillText('dB', m.l - 6, m.t - 12);
+  g.textAlign = 'center';
+  [[-1, 'L'], [-0.5, 'L50'], [0, 'C'], [0.5, 'R50'], [1, 'R']].forEach(([p, s]) => {
+    const x = m.l + (p + 1) / 2 * pw;
+    g.strokeStyle = p === 0 ? T.muted : T.line;
+    g.beginPath(); g.moveTo(x, m.t); g.lineTo(x, m.t + ph); g.stroke();
+    g.fillText(s, x, h - m.b + 16);
+  });
+  stageHits = [];
+  if (!state.tracks.length) { g.fillStyle = T.muted; g.font = '14px sans-serif'; g.fillText('Load files or start live input', w / 2, h / 2); return; }
+  const items = vis.map(t => ({
+    t, x: m.l + (t.pan + 1) / 2 * pw, y: m.t + clamp((top - t.db) / RANGE, 0, 1) * ph,
+    a: state.hover < 0 || state.hover === t.id ? 1 : 0.15
+  }));
+  g.save(); g.beginPath(); g.rect(m.l, m.t - 8, pw, ph + 16); g.clip();
+  for (const it of items) {
+    const rx = 10 + it.t.width * pw * 0.45;
+    g.beginPath(); g.ellipse(it.x, it.y, rx, 11, 0, 0, Math.PI * 2);
+    g.fillStyle = it.t.color; g.globalAlpha = 0.2 * it.a; g.fill();
+    g.strokeStyle = it.t.color; g.globalAlpha = 0.7 * it.a; g.stroke();
+  }
+  g.restore();
+  g.font = '12px "Zen Kaku Gothic New", sans-serif'; g.textAlign = 'center';
+  for (const it of items) {
+    g.globalAlpha = it.a;
+    g.beginPath(); g.arc(it.x, it.y, 6, 0, Math.PI * 2); g.fillStyle = it.t.color; g.fill();
+    const tw = g.measureText(it.t.name).width;
+    const lx = clamp(it.x, m.l + tw / 2, m.l + pw - tw / 2), ly = Math.max(it.y - 18, m.t + 4);
+    g.lineWidth = 3; g.strokeStyle = T.surface; g.strokeText(it.t.name, lx, ly);
+    g.fillStyle = T.ink; g.fillText(it.t.name, lx, ly);
+    g.lineWidth = 1;
+    stageHits.push({ id: it.t.id, x: it.x, y: it.y });
+  }
+  g.globalAlpha = 1;
+}
+function drawMS() {
+  const { g, w, h } = fit($('#ms')); const T = themeColors();
+  g.clearRect(0, 0, w, h);
+  const cx = w / 2, cy = h / 2, Rr = Math.min(w, h) / 2 - 26, k = Math.SQRT1_2;
+  g.strokeStyle = T.line; g.lineWidth = 1;
+  [0.5, 1].forEach(f => { g.beginPath(); g.arc(cx, cy, Rr * f, 0, Math.PI * 2); g.stroke(); });
+  g.beginPath();
+  g.moveTo(cx, cy - Rr); g.lineTo(cx, cy + Rr); g.moveTo(cx - Rr, cy); g.lineTo(cx + Rr, cy);
+  g.moveTo(cx - Rr * k, cy - Rr * k); g.lineTo(cx + Rr * k, cy + Rr * k);
+  g.moveTo(cx + Rr * k, cy - Rr * k); g.lineTo(cx - Rr * k, cy + Rr * k);
+  g.stroke();
+  g.fillStyle = T.muted; g.font = '12px "IBM Plex Mono", monospace'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText('M', cx, cy - Rr - 12);
+  g.fillText('L', cx - (Rr + 14) * k, cy - (Rr + 14) * k);
+  g.fillText('R', cx + (Rr + 14) * k, cy - (Rr + 14) * k);
+  g.fillText('Out of phase', cx, cy + Rr + 14);
+  g.fillText('S', cx - Rr - 12, cy); g.fillText('S', cx + Rr + 12, cy);
+  const s = Rr * 0.95 / state.scale;
+  for (const t of state.tracks) {
+    if (!t.on) continue;
+    g.fillStyle = t.color;
+    g.globalAlpha = (state.hover < 0 || state.hover === t.id ? 0.4 : 0.05);
+    for (let i = 0; i < t.pts.length; i += 2) {
+      const l = t.pts[i], r = t.pts[i + 1];
+      g.fillRect(cx + (r - l) * k * s - 0.8, cy - (l + r) * k * s - 0.8, 1.7, 1.7);
+    }
+  }
+  g.globalAlpha = 1;
+}
+
+/* ---------- 3D ---------- */
+let G = null;
+const entries = [];
+function label3d(text, x, y, z, sc) {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 64;
+  const g = c.getContext('2d');
+  g.font = '600 28px "Zen Kaku Gothic New", "Hiragino Sans", sans-serif'; g.fillStyle = '#8f99ad';
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 128, 32);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthTest: false }));
+  sp.scale.set(sc * 4, sc, 1); sp.position.set(x, y, z);
+  return sp;
+}
+function init3d() {
+  if (!window.THREE) { $('#threeNote').hidden = false; setView('2d'); $('#seg3d').disabled = true; return; }
+  const host = $('#stage3d');
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+  renderer.setClearColor(0x000000, 0);
+  host.appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 60);
+  const root = new THREE.Group(); scene.add(root);
+  const boxMat = new THREE.LineBasicMaterial({ color: 0x8f99ad, transparent: true, opacity: 0.6 });
+  root.add(new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(2, 2, 2)), boxMat));
+  const grid = new THREE.GridHelper(2, 8, 0x8f99ad, 0x8f99ad);
+  grid.position.y = -1; grid.material.transparent = true; grid.material.opacity = 0.22; root.add(grid);
+  const cl = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, -1, -1), new THREE.Vector3(0, -1, 1)]);
+  const panGroup = new THREE.Group(); root.add(panGroup);
+  panGroup.add(new THREE.Line(cl, boxMat));
+  panGroup.add(label3d('L', -1.2, -1, 1.2, 0.3), label3d('C', 0, -1, 1.2, 0.3), label3d('R', 1.2, -1, 1.2, 0.3));
+  [[100, '100Hz'], [1000, '1kHz'], [10000, '10kHz']].forEach(([f, s]) => panGroup.add(label3d(s, -1.4, yOfFreq(f), 1.0, 0.26)));
+  panGroup.add(label3d('High', 1.35, 0.95, 1.0, 0.3), label3d('Low', 1.35, -0.85, 1.0, 0.3));
+  panGroup.add(label3d('Closer = louder', 1.0, -1.28, 1.15, 0.26));
+  const dataGroup = new THREE.Group(); root.add(dataGroup);
+  /* waterfall (mono live input): x = frequency, y = level, z = time */
+  const wfGroup = new THREE.Group(); wfGroup.visible = false; root.add(wfGroup);
+  [[100, '100Hz'], [1000, '1kHz'], [10000, '10kHz']].forEach(([f, s]) => wfGroup.add(label3d(s, yOfFreq(f), -1.2, 1.2, 0.26)));
+  wfGroup.add(label3d('Low', -1.15, -1.32, 1.2, 0.3), label3d('High', 1.15, -1.32, 1.2, 0.3));
+  wfGroup.add(label3d('Volume', -1.45, 0.9, 1.0, 0.3), label3d('Newest (front)', 1.0, -1.32, 1.3, 0.26), label3d('Oldest (back)', 1.0, -1.32, -1.0, 0.26));
+  const wfLines = [], wfHist = [];
+  for (let j = 0; j < WF_N; j++) {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(WF_BANDS * 3), 3));
+    const mat = new THREE.LineBasicMaterial({ color: 0x4dabf7, transparent: true, opacity: Math.max(0.05, 1 - j / WF_N) });
+    const ln = new THREE.Line(geo, mat); wfGroup.add(ln); wfLines.push(ln);
+    wfHist.push(new Float32Array(WF_BANDS));
+  }
+  const sphereGeo = new THREE.SphereGeometry(1, 14, 10);
+  G = { renderer, scene, camera, root, dataGroup, panGroup, wfGroup, wfLines, wfHist, sphereGeo, yaw: -0.6, pitch: 0.35, zoom: 6.4, touched: false, w: 0, h: 0 };
+  const el = renderer.domElement;
+  let drag = null;
+  /* screen position of a point in the data group's local space */
+  const toScreen = v => { const w = v.clone(); G.root.localToWorld(w); w.project(G.camera); return { x: (w.x + 1) / 2 * G.w, y: (1 - w.y) / 2 * G.h }; };
+  const pickPlug = (mx, my) => {
+    let best = null, bd = 20;
+    for (const e of entries) {
+      if (!e.t.plug || !e.grp.visible) continue;
+      for (const sp of e.spheres) {
+        if (!sp.visible) continue;
+        const p = toScreen(sp.position); const d = Math.hypot(p.x - mx, p.y - my);
+        if (d < bd) { bd = d; best = { e, sp }; }
+      }
+    }
+    return best;
+  };
+  el.addEventListener('pointerdown', e => {
+    const r = el.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+    const hit = plug ? pickPlug(mx, my) : null;
+    G.touched = true; el.setPointerCapture(e.pointerId); el.style.cursor = 'grabbing';
+    if (hit) {
+      /* move a track: screen motion is split onto the pan (x) and loudness (z) axes */
+      const o = hit.sp.position.clone();
+      const p0 = toScreen(o), px = toScreen(o.clone().add(new THREE.Vector3(0.1, 0, 0))), pz = toScreen(o.clone().add(new THREE.Vector3(0, 0, 0.1)));
+      drag = { move: true, t: hit.e.t, x0: e.clientX, y0: e.clientY, pan0: hit.e.t.ctlPan || 0, gain0: hit.e.t.ctlGain || 0,
+        ax: { x: (px.x - p0.x) / 0.1, y: (px.y - p0.y) / 0.1 }, az: { x: (pz.x - p0.x) / 0.1, y: (pz.y - p0.y) / 0.1 } };
+      state.hover = hit.e.id; applyVis3d();
+      return;
+    }
+    drag = { x: e.clientX, y: e.clientY };
+  });
+  el.addEventListener('pointermove', e => {
+    if (!drag) {
+      if (plug) { const r = el.getBoundingClientRect(); el.style.cursor = pickPlug(e.clientX - r.left, e.clientY - r.top) ? 'move' : 'grab'; }
+      return;
+    }
+    if (drag.move) {
+      const dx = e.clientX - drag.x0, dy = e.clientY - drag.y0, A = drag.ax, B = drag.az;
+      const det = A.x * B.y - A.y * B.x;
+      let ux = 0, uz = 0;
+      if (Math.abs(det) > 1e-3) { ux = (dx * B.y - dy * B.x) / det; uz = (A.x * dy - A.y * dx) / det; }
+      else ux = dx / (Math.hypot(A.x, A.y) || 1);
+      if (Math.abs(det) < 0.15 * Math.hypot(A.x, A.y) * Math.hypot(B.x, B.y)) uz = 0;  /* depth axis seen edge-on: pan only */
+      sendCtl(drag.t, { pan: drag.pan0 + ux, gain: drag.gain0 + uz * state.zRange / 4 });
+      return;
+    }
+    G.yaw += (e.clientX - drag.x) * 0.008; G.pitch = clamp(G.pitch + (e.clientY - drag.y) * 0.008, -1.4, 1.4);
+    drag = { x: e.clientX, y: e.clientY }; dirty = true;
+  });
+  const end = () => { if (drag && drag.move) { state.hover = -1; applyVis3d(); } drag = null; el.style.cursor = 'grab'; };
+  el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+  el.addEventListener('wheel', e => { e.preventDefault(); G.zoom = clamp(G.zoom * (1 + Math.sign(e.deltaY) * 0.08), 3.6, 11); dirty = true; }, { passive: false });
+  new ResizeObserver(() => resize3d()).observe(host);
+  resize3d();
+}
+function resize3d() {
+  if (!G) return;
+  const host = $('#stage3d'), w = host.clientWidth, h = host.clientHeight;
+  if (!w || !h) return;
+  G.w = w; G.h = h; G.renderer.setSize(w, h, false);
+  G.camera.aspect = w / h; G.camera.updateProjectionMatrix(); dirty = true;
+}
+function rebuild3d() {
+  if (!G) return;
+  while (G.dataGroup.children.length) {
+    const c = G.dataGroup.children.pop();
+    c.traverse(o => { if (o.geometry && o.geometry !== G.sphereGeo) o.geometry.dispose(); if (o.material) o.material.dispose(); });
+  }
+  entries.length = 0;
+  for (const t of state.tracks) {
+    if (!t.bands) continue;
+    const grp = new THREE.Group();
+    const col = new THREE.Color(t.color);
+    const mat = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.95 });
+    const lmat = new THREE.LineBasicMaterial({ color: col, transparent: true, opacity: 0.4 });
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(BANDS * 3), 3));
+    grp.add(new THREE.Line(geo, lmat));
+    const spheres = [];
+    for (let b = 0; b < BANDS; b++) { const s = new THREE.Mesh(G.sphereGeo, mat); grp.add(s); spheres.push(s); }
+    const e = { id: t.id, t, grp, geo, spheres, mat, lmat };
+    entries.push(e); G.dataGroup.add(grp); updateEntry(e);
+  }
+  applyVis3d();
+}
+function updateEntry(e) {
+  const pos = e.geo.attributes.position.array;
+  for (let b = 0; b < BANDS; b++) {
+    const band = e.t.bands[b];
+    const zn = clamp((band.db - (state.zTop - state.zRange)) / state.zRange, 0, 1);
+    const x = band.pan, y = yOfFreq(bandCenter(b)), z = zn * 2 - 1;
+    pos[b * 3] = x; pos[b * 3 + 1] = y; pos[b * 3 + 2] = z;
+    const s = e.spheres[b];
+    s.position.set(x, y, z);
+    s.scale.setScalar(0.018 + 0.05 * zn);
+    s.visible = zn > 0.02;
+  }
+  /* bands outside a live region: fold the connecting line onto the nearest band inside it */
+  if (e.t.live) {
+    const ok = b => e.t.bands[b].db > -119;
+    let first = -1; for (let b = 0; b < BANDS; b++) if (ok(b)) { first = b; break; }
+    if (first < 0) { e.grp.children[0].visible = false; }
+    else {
+      e.grp.children[0].visible = true;
+      let last = first;
+      for (let b = 0; b < BANDS; b++) {
+        if (ok(b)) { last = b; continue; }
+        const src = b < first ? first : last;
+        pos[b * 3] = pos[src * 3]; pos[b * 3 + 1] = pos[src * 3 + 1]; pos[b * 3 + 2] = pos[src * 3 + 2];
+      }
+    }
+  }
+  e.geo.attributes.position.needsUpdate = true;
+}
+function wfMode() { return !!(state.live && state.live.ch < 2); }
+function updateWaterfall() {
+  const L = state.live; if (!L || !G) return;
+  const lv = new Float32Array(WF_BANDS);
+  for (let k = 1; k < L.wfBin.length; k++) {
+    const b = L.wfBin[k]; if (b < 0) continue;
+    const d = L.fL[k];
+    const v = isFinite(d) ? clamp((d + 95) / 75, 0, 1) : 0;
+    if (v > lv[b]) lv[b] = v;
+  }
+  G.wfHist.unshift(lv); G.wfHist.pop();
+  for (let j = 0; j < WF_N; j++) {
+    const pos = G.wfLines[j].geometry.attributes.position.array, h = G.wfHist[j];
+    const z = 1 - j * 2 / (WF_N - 1);
+    for (let b = 0; b < WF_BANDS; b++) { pos[b * 3] = -1 + 2 * b / (WF_BANDS - 1); pos[b * 3 + 1] = -1 + h[b] * 2; pos[b * 3 + 2] = z; }
+    G.wfLines[j].geometry.attributes.position.needsUpdate = true;
+  }
+}
+function applyVis3d() {
+  if (G) {
+    const wf = wfMode();
+    G.dataGroup.visible = !wf; G.panGroup.visible = !wf; G.wfGroup.visible = wf;
+    $('#cap3d').textContent = wf
+      ? 'Across = frequency (lows on the left), up = level, depth = time (newest in front). The input is mono, so left/right position cannot be shown.'
+      : 'Across = left/right position, up = frequency (lows at the bottom), depth = loudness (closer is louder). Each track is drawn as 24 frequency-band points.';
+  }
+  for (const e of entries) {
+    e.grp.visible = e.t.on;
+    const a = state.hover < 0 || state.hover === e.id;
+    e.mat.opacity = a ? 0.95 : 0.1; e.lmat.opacity = a ? 0.4 : 0.05;
+  }
+  dirty = true;
+}
+function render3d() {
+  if (!G || !G.w) return;
+  if (!reduceMotion && !G.touched) { G.yaw += 0.003; dirty = true; }
+  G.root.rotation.y = G.yaw; G.root.rotation.x = G.pitch;
+  G.camera.position.set(0, 0, G.zoom * (G.camera.aspect < 1 ? 1.4 : 1));
+  G.renderer.render(G.scene, G.camera);
+}
+
+/* ---------- sand (Chladni) ---------- */
+const SAND_N = 7000;
+const sand = { x: new Float32Array(SAND_N), y: new Float32Array(SAND_N), lf: Math.log2(220), e: 0.3, tick: 0 };
+for (let i = 0; i < SAND_N; i++) { sand.x[i] = Math.random(); sand.y[i] = Math.random(); }
+const MODES = (() => {
+  const a = [];
+  for (let m = 1; m <= 14; m++) for (let n = 0; n < m; n++) a.push([n, m]);
+  a.sort((p, q) => (p[0] * p[0] + p[1] * p[1]) - (q[0] * q[0] + q[1] * q[1]) || p[0] - q[0]);
+  return a.slice(0, 48);
+})();
+function sandTarget() {
+  const L = state.live;
+  if (L) {
+    const hz = L.ctx.sampleRate / L.aL.fftSize;
+    let best = -Infinity, bf = 220;
+    const k1 = Math.min(L.fL.length, Math.floor(4000 / hz));
+    for (let k = Math.ceil(60 / hz); k < k1; k++) if (L.fL[k] > best) { best = L.fL[k]; bf = k * hz; }
+    return { f: bf, e: clamp((L.db + 55) / 45, 0, 1), name: 'Live input' };
+  }
+  const vis = state.tracks.filter(t => t.bands && t.on);
+  if (!vis.length) return { f: 220, e: 0.1, name: '' };
+  const doms = vis.map(t => {
+    let bi = 0, bd = -Infinity;
+    for (let b = 0; b < BANDS; b++) { const c = bandCenter(b); if (c < 60 || c > 4000) continue; if (t.bands[b].db > bd) { bd = t.bands[b].db; bi = b; } }
+    return { f: bandCenter(bi), e: clamp((t.db + 50) / 40, 0.25, 1), id: t.id, name: t.name };
+  });
+  return doms.find(d => d.id === state.hover) || doms[Math.floor(performance.now() / 3500) % doms.length];
+}
+function drawSand() {
+  const { g, w, h } = fit($('#sand'));
+  const tg = sandTarget();
+  sand.lf += (Math.log2(tg.f) - sand.lf) * 0.05; sand.e += (tg.e - sand.e) * 0.1;
+  const lo = Math.log2(60), hi = Math.log2(4000);
+  const pos = clamp((sand.lf - lo) / (hi - lo), 0, 1) * (MODES.length - 1);
+  const i = Math.min(MODES.length - 2, Math.floor(pos)), t = pos - i;
+  const [n1, m1] = MODES[i], [n2, m2] = MODES[i + 1];
+  const P = Math.PI, step = (0.004 + 0.05 * sand.e) * (reduceMotion ? 0.3 : 1);
+  g.fillStyle = 'rgba(20,25,34,0.35)'; g.fillRect(0, 0, w, h);
+  const S = Math.min(w, h), ox = (w - S) / 2, oy = (h - S) / 2;
+  g.fillStyle = 'rgba(236,222,178,0.9)';
+  for (let k = 0; k < SAND_N; k++) {
+    let x = sand.x[k], y = sand.y[k];
+    const v1 = Math.cos(n1 * P * x) * Math.cos(m1 * P * y) - Math.cos(m1 * P * x) * Math.cos(n1 * P * y);
+    const v2 = Math.cos(n2 * P * x) * Math.cos(m2 * P * y) - Math.cos(m2 * P * x) * Math.cos(n2 * P * y);
+    const v = Math.abs(v1 * (1 - t) + v2 * t);
+    x += (Math.random() - 0.5) * step * v; y += (Math.random() - 0.5) * step * v;
+    if (x < 0) x = -x; else if (x > 1) x = 2 - x;
+    if (y < 0) y = -y; else if (y > 1) y = 2 - y;
+    sand.x[k] = x; sand.y[k] = y;
+    g.fillRect(ox + x * S, oy + y * S, 1.6, 1.6);
+  }
+  if ((sand.tick++ % 12) === 0) $('#sandInfo').textContent = (tg.name ? tg.name + ' / ' : '') + 'Main frequency approx. ' + Math.round(Math.pow(2, sand.lf)) + ' Hz';
+}
+
+/* ---------- view switching ---------- */
+function setView(v) {
+  state.view = v;
+  $('#v3d').hidden = v !== '3d'; $('#v2d').hidden = v !== '2d'; $('#vSand').hidden = v !== 'sand';
+  $('#seg3d').setAttribute('aria-pressed', String(v === '3d'));
+  $('#seg2d').setAttribute('aria-pressed', String(v === '2d'));
+  $('#segSand').setAttribute('aria-pressed', String(v === 'sand'));
+  if (v === '3d') resize3d();
+  dirty = true;
+}
+
+/* ---------- file loading ---------- */
+async function loadFiles(files) {
+  const list = [...files].filter(f => f.type.startsWith('audio/') || /\.(wav|mp3|m4a|aac|flac|ogg|aif|aiff)$/i.test(f.name));
+  if (!list.length) { setStatus('No audio files found.'); return; }
+  setStatus('Loading…');
+  const Ctx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  const ctx = new Ctx(2, 1, 44100);
+  const fails = [];
+  state.tracks = state.tracks.filter(t => !t.demo);
+  let ok = 0;
+  for (const f of list) {
+    try {
+      const buf = await ctx.decodeAudioData(await f.arrayBuffer());
+      const L = buf.getChannelData(0), R = buf.numberOfChannels > 1 ? buf.getChannelData(1) : L;
+      addTrack(f.name.replace(/\.[^.]+$/, ''), L, R, buf.sampleRate);
+      ok++;
+      await new Promise(r => setTimeout(r, 0));
+    } catch (err) { fails.push(f.name); }
+  }
+  computeScales(); renderList(); rebuild3d(); dirty = true;
+  setStatus(`Loaded ${ok} file(s).` + (fails.length ? ` Could not read: ${fails.join(', ')} (WAV, MP3, M4A, FLAC and OGG are supported)` : ''));
+}
+
+/* ---------- live input ---------- */
+async function startLive(deviceId) {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { setStatus('Live input is not available in this browser.'); return; }
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: deviceId ? { exact: deviceId } : undefined, echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: { ideal: 2 } } });
+  } catch (err) {
+    setStatus('Could not use the microphone. It may not be allowed inside this shared page; open the downloaded HTML file in Chrome instead.');
+    return;
+  }
+  if (plug) stopPlug(true);
+  if (state.live) { stopLive(true); state.tracks = state.tracks.filter(t => !t.live); }
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  try { await ctx.resume(); } catch (e) {}
+  const src = ctx.createMediaStreamSource(stream);
+  const ch = stream.getAudioTracks()[0].getSettings().channelCount || 1;
+  const mkAn = () => { const a = ctx.createAnalyser(); a.fftSize = 4096; a.smoothingTimeConstant = 0.7; return a; };
+  const aL = mkAn(), aR = mkAn();
+  let sp = null;
+  if (ch >= 2) { sp = ctx.createChannelSplitter(2); src.connect(sp); sp.connect(aL, 0); sp.connect(aR, 1); }
+  else { src.connect(aL); src.connect(aR); }
+  const split = ch >= 2 && $('#splitChk').checked;
+  /* chain: splitter output -> 2x highpass -> 2x lowpass -> analyser (24 dB/oct edges) */
+  const chain = (idx, rg, an) => {
+    const fs = [];
+    const add = (type, f) => { for (let i = 0; i < 2; i++) { const q = ctx.createBiquadFilter(); q.type = type; q.frequency.value = f; q.Q.value = Math.SQRT1_2; fs.push(q); } };
+    if (rg.lo > 0) add('highpass', rg.lo);
+    if (isFinite(rg.hi)) add('lowpass', rg.hi);
+    sp.connect(fs[0], idx);
+    for (let i = 0; i < fs.length - 1; i++) fs[i].connect(fs[i + 1]);
+    fs[fs.length - 1].connect(an);
+  };
+  const newTrack = (name, group) => ({ id: state.nextId++, name, group, color: '', on: true, live: true, pts: new Float32Array(0), pan: 0, corr: 1, width: 0, db: -90, msL: 0, msR: 0,
+    bands: Array.from({ length: BANDS }, () => ({ pan: 0, db: -120 })) });
+  const mkPart = (track, pL, pR, rg) => ({ track, aL: pL, aR: pR, rg, tL: new Float32Array(pL.fftSize), tR: new Float32Array(pR.fftSize),
+    fL: new Float32Array(pL.frequencyBinCount), fR: new Float32Array(pR.frequencyBinCount) });
+  const parts = split
+    ? REGIONS.map(rg => { const pL = mkAn(), pR = mkAn(); chain(0, rg, pL); chain(1, rg, pR); return mkPart(newTrack(rg.name, rg.group), pL, pR, rg); })
+    : [mkPart(newTrack('Live input', 'other'), aL, aR, null)];
+  const bins = aL.frequencyBinCount;
+  const binBand = new Int16Array(bins), wfBin = new Int16Array(bins);
+  for (let k = 0; k < bins; k++) {
+    const f = k * ctx.sampleRate / aL.fftSize;
+    binBand[k] = bandOfFreq(f);
+    wfBin[k] = (f < FMIN || f >= FMAX) ? -1 : Math.min(WF_BANDS - 1, Math.floor(Math.log(f / FMIN) / Math.log(FMAX / FMIN) * WF_BANDS));
+  }
+  state.live = { ctx, stream, aL, aR, parts, ch, binBand, wfBin, fL: new Float32Array(bins), fR: new Float32Array(bins), peak: 0.05, tick: 0, db: -90 };
+  state.tracks = state.tracks.filter(t => !t.demo);
+  parts.forEach(p => state.tracks.push(p.track));
+  computeScales(); renderList(); rebuild3d();
+  $('#liveBtn').textContent = 'Stop live input'; $('#liveBtn').classList.add('on');
+  setStatus(ch < 2 ? 'Live input on. This input is mono, so 3D shows frequency × level × time. Choose a 2-channel input to see left/right position.'
+    : split ? 'Live input on (stereo, coloured by band). Colours are a per-band guide; instruments in the same band cannot be told apart.'
+    : 'Live input on (stereo).');
+  applyVis3d();
+  try {
+    const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput');
+    const sel = $('#deviceSel'), cur = stream.getAudioTracks()[0].getSettings().deviceId;
+    sel.innerHTML = devs.map((d, i) => `<option value="${esc(d.deviceId)}" ${d.deviceId === cur ? 'selected' : ''}>${esc(d.label || 'Input ' + (i + 1))}</option>`).join('');
+    sel.hidden = false;
+  } catch (e) {}
+}
+function stopLive(keepTrack) {
+  const L = state.live; if (!L) return;
+  L.stream.getTracks().forEach(t => t.stop());
+  L.ctx.close().catch(() => {});
+  state.live = null;
+  if (!keepTrack) { state.tracks = state.tracks.filter(t => !t.live); computeScales(); renderList(); rebuild3d(); }
+  $('#liveBtn').textContent = 'Start live input'; $('#liveBtn').classList.remove('on');
+  $('#deviceSel').hidden = true;
+  if (!keepTrack) setStatus('Live input stopped.');
+  applyVis3d();
+}
+function tickLive() {
+  const L = state.live; if (!L) return;
+  let mx = 0, eSum = 0;
+  const upd = (L.tick % 6) === 0;
+  for (const P of L.parts) {
+    const t = P.track;
+    P.aL.getFloatTimeDomainData(P.tL); P.aR.getFloatTimeDomainData(P.tR);
+    Object.assign(t, analyzeBlock(P.tL, P.tR));
+    eSum += Math.pow(10, t.db / 10);
+    const n = P.tL.length, step = L.parts.length > 1 ? 6 : 3, m = Math.floor(n / step), pts = new Float32Array(m * 2);
+    for (let i = 0; i < m; i++) { const l = P.tL[i * step], r = P.tR[i * step]; pts[2 * i] = l; pts[2 * i + 1] = r; mx = Math.max(mx, Math.hypot(l, r)); }
+    t.pts = pts;
+    P.aL.getFloatFrequencyData(P.fL); P.aR.getFloatFrequencyData(P.fR);
+    const EL = new Float64Array(BANDS), ER = new Float64Array(BANDS);
+    for (let k = 1; k < L.binBand.length; k++) {
+      const b = L.binBand[k]; if (b < 0) continue;
+      if (isFinite(P.fL[k])) EL[b] += Math.pow(10, P.fL[k] / 10);
+      if (isFinite(P.fR[k])) ER[b] += Math.pow(10, P.fR[k] / 10);
+    }
+    for (let b = 0; b < BANDS; b++) {
+      const c0 = bandCenter(b);
+      if (P.rg && (c0 < P.rg.lo || c0 >= P.rg.hi)) { t.bands[b].pan = 0; t.bands[b].db = -120; continue; }
+      const a = Math.sqrt(EL[b]), c = Math.sqrt(ER[b]), s = a + c;
+      t.bands[b].pan = s > 1e-12 ? (c - a) / s : 0;
+      t.bands[b].db = 10 * Math.log10((EL[b] + ER[b]) / 2 + 1e-14);
+    }
+    const e = entries.find(x => x.id === t.id); if (e) updateEntry(e);
+    if (upd) updateRow(t);
+  }
+  L.db = 10 * Math.log10(eSum + 1e-12);
+  L.peak = Math.max(0.02, L.peak * 0.998, mx);
+  if (state.tracks.every(x => x.live)) state.scale = L.peak;
+  L.aL.getFloatFrequencyData(L.fL);
+  if (L.ch < 2 && (L.tick % 2) === 0) updateWaterfall();
+  if (upd) renderSummary();
+  L.tick++;
+  dirty = true;
+}
+
+
+/* ---------- plugin receive (Oto-map Send, one per DAW track) ---------- */
+const PLUG_URL = 'http://127.0.0.1:47310/stream';
+let plug = null;
+function startPlug() {
+  if (state.live) stopLive(false);
+  state.tracks = state.tracks.filter(t => !t.demo);
+  computeScales(); renderList(); rebuild3d();
+  let es;
+  try { es = new EventSource(PLUG_URL); }
+  catch (err) { setStatus('This browser could not receive. Please open the page in Firefox or Chrome.'); return; }
+  plug = { es, map: new Map(), ignore: new Set(), peak: 0.05, n: 0 };
+  $('#plugBtn').textContent = 'Stop plug-in receive'; $('#plugBtn').classList.add('on');
+  setStatus('Connecting to Oto-map Send…');
+  es.onopen = () => setStatus('Receiving from Oto-map Send. Press play in your DAW and every track with the plug-in appears in colour.');
+  es.onerror = () => { if (plug) setStatus('Cannot reach Oto-map Send. Check that the plug-in is inserted on a DAW track (it will reconnect automatically).'); };
+  es.onmessage = e => { let m; try { m = JSON.parse(e.data); } catch (err) { return; } if (plug && m && Array.isArray(m.tracks)) applyPlug(m); };
+}
+function stopPlug(silent) {
+  if (!plug) return;
+  plug.es.close(); plug = null;
+  state.tracks = state.tracks.filter(t => !t.plug);
+  $('#plugBtn').textContent = 'Plug-in receive'; $('#plugBtn').classList.remove('on');
+  computeScales(); renderList(); rebuild3d();
+  if (!silent) setStatus('Stopped receiving from the plug-in.');
+  dirty = true;
+}
+function applyPlug(msg) {
+  const seen = new Set(); let structural = false, mx = 0;
+  for (const d of msg.tracks) {
+    if (!d || typeof d.id !== 'string' || plug.ignore.has(d.id)) continue;
+    seen.add(d.id);
+    const name = String(d.name || 'Track').slice(0, 60);
+    const grp = d.group && d.group !== 'auto' && GROUP_BY_ID[d.group] ? d.group : guessGroup(name);
+    let t = plug.map.get(d.id);
+    if (!t) {
+      t = { id: state.nextId++, pid: d.id, plug: true, name, group: grp, userGroup: false, color: '', on: true, pts: new Float32Array(0),
+        pan: 0, corr: 1, width: 0, db: -90, msL: 0, msR: 0, bands: Array.from({ length: BANDS }, () => ({ pan: 0, db: -120 })) };
+      plug.map.set(d.id, t); state.tracks.push(t); structural = true;
+    }
+    if (t.name !== name) { t.name = name; structural = true; }
+    if (!t.userGroup && t.group !== grp) { t.group = grp; structural = true; }
+    for (const k of ['pan', 'corr', 'width', 'db', 'msL', 'msR']) if (typeof d[k] === 'number' && isFinite(d[k])) t[k] = d[k];
+    if (d.ctl && performance.now() - (t.panEditAt || 0) > 600) {
+      if (typeof d.ctl.pan === 'number') t.ctlPan = d.ctl.pan;
+      if (typeof d.ctl.gain === 'number') t.ctlGain = d.ctl.gain;
+      syncPanCtl(t);
+    }
+    if (Array.isArray(d.b)) for (let b = 0; b < BANDS; b++) { t.bands[b].pan = +d.b[b * 2] || 0; t.bands[b].db = isFinite(d.b[b * 2 + 1]) ? +d.b[b * 2 + 1] : -120; }
+    if (Array.isArray(d.p)) {
+      t.pts = Float32Array.from(d.p);
+      for (let i = 0; i < t.pts.length; i += 2) mx = Math.max(mx, Math.hypot(t.pts[i], t.pts[i + 1]));
+    }
+  }
+  for (const [pid, t] of plug.map) if (!seen.has(pid)) { plug.map.delete(pid); state.tracks = state.tracks.filter(x => x !== t); structural = true; }
+  plug.peak = Math.max(0.02, plug.peak * 0.995, mx);
+  if (state.tracks.every(x => x.plug)) state.scale = plug.peak;
+  if (structural) { renderList(); rebuild3d(); }
+  else for (const e of entries) if (e.t.plug) updateEntry(e);
+  if ((plug.n++ % 5) === 0) { state.tracks.forEach(t => { if (t.plug) updateRow(t); }); renderSummary(); }
+  dirty = true;
+}
+function syncPanCtl(t) {
+  const li = $(`#rows .row[data-id="${t.id}"]`); if (!li) return;
+  const r = li.querySelector('input.pan'), o = li.querySelector('.panctl output');
+  if (r && document.activeElement !== r) r.value = Math.round((t.ctlPan || 0) * 100);
+  if (o) o.textContent = panText(t.ctlPan || 0);
+  const gr = li.querySelector('input.gain'), go = li.querySelector('.gainctl output');
+  if (gr && document.activeElement !== gr) gr.value = (t.ctlGain || 0).toFixed(1);
+  if (go) go.textContent = gainText(t.ctlGain || 0);
+}
+/* send a pan change to the plugin on that DAW track (throttled per track) */
+function sendCtl(t, ch) {
+  if (ch.pan !== undefined) t.ctlPan = clamp(ch.pan, -1, 1);
+  if (ch.gain !== undefined) t.ctlGain = clamp(ch.gain, -24, 12);
+  t.panEditAt = performance.now();
+  syncPanCtl(t);
+  if (t.ctlTimer) { t.ctlDirty = true; return; }
+  const go = () => fetch(`http://127.0.0.1:47310/set?id=${encodeURIComponent(t.pid)}&pan=${(t.ctlPan || 0).toFixed(3)}&gain=${(t.ctlGain || 0).toFixed(1)}`, { mode: 'cors', cache: 'no-store' }).catch(() => {});
+  go();
+  t.ctlTimer = setTimeout(function tick() {
+    if (t.ctlDirty) { t.ctlDirty = false; go(); t.ctlTimer = setTimeout(tick, 40); }
+    else t.ctlTimer = null;
+  }, 40);
+}
+const sendPan = (t, v) => sendCtl(t, { pan: v });
+$('#plugBtn').addEventListener('click', () => { plug ? stopPlug(false) : startPlug(); });
+const rowTrack = el => { const li = el.closest('.row'); return li && state.tracks.find(x => x.id === +li.dataset.id); };
+$('#rows').addEventListener('input', e => {
+  const t = rowTrack(e.target); if (!t || !t.plug) return;
+  if (e.target.classList.contains('pan')) sendCtl(t, { pan: e.target.value / 100 });
+  if (e.target.classList.contains('gain')) sendCtl(t, { gain: +e.target.value });
+});
+$('#rows').addEventListener('dblclick', e => {
+  const t = rowTrack(e.target); if (!t || !t.plug) return;
+  if (e.target.classList.contains('pan')) { e.target.value = 0; sendCtl(t, { pan: 0 }); }
+  if (e.target.classList.contains('gain')) { e.target.value = 0; sendCtl(t, { gain: 0 }); }
+});
+/* drag a plugin track's dot left/right on the 2D placement map */
+let panDrag = null;
+const stageX = e => { const r = $('#stage2d').getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+$('#stage2d').addEventListener('pointerdown', e => {
+  const { x, y } = stageX(e);
+  let best = null, bd = 28;
+  for (const h of stageHits) { const d = Math.hypot(h.x - x, h.y - y); if (d < bd) { bd = d; best = h; } }
+  const t = best && state.tracks.find(q => q.id === best.id);
+  if (!t || !t.plug) return;
+  panDrag = { t, x0: x, p0: t.ctlPan || 0 };
+  e.currentTarget.setPointerCapture(e.pointerId); e.currentTarget.classList.add('grabbing');
+  e.preventDefault();
+});
+$('#stage2d').addEventListener('pointermove', e => {
+  const c = e.currentTarget;
+  if (panDrag) { const { x } = stageX(e); sendPan(panDrag.t, panDrag.p0 + (x - panDrag.x0) / stageGeom.pw * 2); return; }
+  const { x, y } = stageX(e);
+  const near = stageHits.some(h => Math.hypot(h.x - x, h.y - y) < 28 && (state.tracks.find(q => q.id === h.id) || {}).plug);
+  c.classList.toggle('grab', near);
+});
+const endDrag = e => { if (!panDrag) return; panDrag = null; e.currentTarget.classList.remove('grabbing'); };
+$('#stage2d').addEventListener('pointerup', endDrag);
+$('#stage2d').addEventListener('pointercancel', endDrag);
+
+/* ---------- wiring ---------- */
+$('#file').addEventListener('change', e => { if (e.target.files.length) loadFiles(e.target.files); e.target.value = ''; });
+$('#liveBtn').addEventListener('click', () => { state.live ? stopLive(false) : startLive(); });
+$('#deviceSel').addEventListener('change', e => startLive(e.target.value));
+$('#splitChk').addEventListener('change', () => { if (state.live) startLive($('#deviceSel').value || undefined); });
+$('#demoBtn').addEventListener('click', () => {
+  if (plug) stopPlug(true);
+  if (state.live) stopLive(true);
+  state.tracks = []; makeDemo(); computeScales(); renderList(); rebuild3d();
+  setStatus('Showing the sample (synthesised sounds). Loading files replaces it.'); dirty = true;
+});
+$('#clearBtn').addEventListener('click', () => {
+  if (plug) stopPlug(true);
+  if (state.live) stopLive(true);
+  state.tracks = []; computeScales(); renderList(); rebuild3d(); setStatus('Cleared everything.'); dirty = true;
+});
+$('#seg3d').addEventListener('click', () => setView('3d'));
+$('#seg2d').addEventListener('click', () => setView('2d'));
+$('#segSand').addEventListener('click', () => setView('sand'));
+const rows = $('#rows');
+rows.addEventListener('change', e => {
+  const li = e.target.closest('.row'); if (!li) return;
+  const t = state.tracks.find(x => x.id === +li.dataset.id); if (!t) return;
+  if (e.target.classList.contains('grp')) { t.group = e.target.value; t.userGroup = true; renderList(); rebuild3d(); dirty = true; return; }
+  t.on = e.target.checked; applyVis3d(); renderSummary(); renderLegend(); dirty = true;
+});
+$('#legend').addEventListener('click', e => {
+  const b = e.target.closest('.chip'); if (!b) return;
+  const gid = b.dataset.g, vis = state.tracks.filter(t => t.on);
+  const inGroup = state.tracks.filter(t => t.group === gid).length;
+  const only = gid !== 'all' && vis.length === inGroup && vis.every(t => t.group === gid);
+  state.tracks.forEach(t => { t.on = (gid === 'all' || only) ? true : t.group === gid; });
+  state.hover = -1; renderList(); applyVis3d(); dirty = true;
+});
+rows.addEventListener('click', e => {
+  const b = e.target.closest('.x'); if (!b) return;
+  const id = +b.closest('.row').dataset.id;
+  const tr = state.tracks.find(t => t.id === id);
+  if (tr && tr.plug && plug) { plug.ignore.add(tr.pid); plug.map.delete(tr.pid); }
+  if (tr && tr.live && state.live) {
+    state.live.parts = state.live.parts.filter(p => p.track !== tr);
+    if (!state.live.parts.length) { stopLive(false); return; }
+  }
+  state.tracks = state.tracks.filter(t => t.id !== id); computeScales(); renderList(); rebuild3d(); dirty = true;
+});
+const hoverOn = e => { const li = e.target.closest && e.target.closest('.row'); if (li) { state.hover = +li.dataset.id; li.classList.add('hot'); applyVis3d(); } };
+const hoverOff = e => { const li = e.target.closest && e.target.closest('.row'); if (li) { state.hover = -1; li.classList.remove('hot'); applyVis3d(); } };
+rows.addEventListener('pointerover', hoverOn); rows.addEventListener('pointerout', hoverOff);
+rows.addEventListener('focusin', hoverOn); rows.addEventListener('focusout', hoverOff);
+$('#stage2d').addEventListener('pointermove', e => {
+  const r = e.currentTarget.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  let best = -1, bd = 28;
+  for (const h of stageHits) { const d = Math.hypot(h.x - x, h.y - y); if (d < bd) { bd = d; best = h.id; } }
+  if (best !== state.hover) { state.hover = best; applyVis3d(); }
+});
+$('#stage2d').addEventListener('pointerleave', () => { state.hover = -1; applyVis3d(); });
+window.addEventListener('dragover', e => e.preventDefault());
+window.addEventListener('drop', e => { e.preventDefault(); if (e.dataTransfer && e.dataTransfer.files.length) loadFiles(e.dataTransfer.files); });
+new MutationObserver(() => { dirty = true; }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+if (window.matchMedia) window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { dirty = true; });
+window.addEventListener('resize', () => { dirty = true; });
+
+function frame() {
+  tickLive();
+  if (state.view === '3d') { if (G && (dirty || (!reduceMotion && !G.touched))) { render3d(); dirty = false; } }
+  else if (state.view === 'sand') drawSand();
+  else if (dirty) { drawStage(); drawMS(); dirty = false; }
+  requestAnimationFrame(frame);
+}
+
+/* ---------- start ---------- */
+init3d();
+makeDemo(); computeScales(); renderList(); rebuild3d();
+setStatus('Showing the sample (synthesised sounds). Loading files replaces it.');
+requestAnimationFrame(frame);
+})();
+
+/* ---------- Venus background (procedural, after the Venera lander panoramas) ---------- */
+(() => {
+  const cv = document.getElementById('venus'); if (!cv) return;
+  let seed = 1;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+  function paint() {
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const W = window.innerWidth, H = window.innerHeight;
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+    const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    seed = 1982;
+    /* ground base */
+    let gr = g.createLinearGradient(0, 0, 0, H);
+    gr.addColorStop(0, '#6b3a14'); gr.addColorStop(0.45, '#4a240b'); gr.addColorStop(1, '#1e0c03');
+    g.fillStyle = gr; g.fillRect(0, 0, W, H);
+    /* tilted horizon: sky only in the upper corners, like the line-scan camera saw it */
+    const hz = x => { const u = x / W; const d = Math.abs(u - 0.5) * 2; return H * (-0.08 + 0.42 * Math.pow(d, 2.2)); };
+    g.save(); g.beginPath(); g.moveTo(0, 0);
+    for (let x = 0; x <= W; x += 8) g.lineTo(x, hz(x));
+    g.lineTo(W, 0); g.closePath(); g.clip();
+    gr = g.createLinearGradient(0, 0, 0, H * 0.4);
+    gr.addColorStop(0, '#f6d58e'); gr.addColorStop(0.6, '#e9a24f'); gr.addColorStop(1, '#c86f2a');
+    g.fillStyle = gr; g.fillRect(0, 0, W, H);
+    g.restore();
+    /* horizon glow */
+    g.strokeStyle = 'rgba(255,214,150,.35)'; g.lineWidth = 2; g.beginPath();
+    for (let x = 0; x <= W; x += 8) { const y = hz(x); if (x) g.lineTo(x, y); else g.moveTo(x, y); } g.stroke();
+    /* flat basalt slabs, more and bigger toward the bottom (closer to the camera) */
+    const N = Math.round(W * H / 2600);
+    for (let i = 0; i < N; i++) {
+      const x = rnd() * W, y = Math.max(hz(x) + 4, rnd() * H);
+      const depth = Math.min(1, Math.max(0, (y - hz(x)) / (H - hz(x) + 1)));
+      const rx = (6 + rnd() * 34) * (0.25 + depth * 2.2), ry = rx * (0.18 + depth * 0.32);
+      const k = 6 + Math.floor(rnd() * 4), rot = (rnd() - 0.5) * 0.4;
+      g.beginPath();
+      for (let j = 0; j < k; j++) {
+        const a = j / k * Math.PI * 2, r = 0.7 + rnd() * 0.45;
+        const px = Math.cos(a) * rx * r, py = Math.sin(a) * ry * r;
+        const qx = x + px * Math.cos(rot) - py * Math.sin(rot), qy = y + px * Math.sin(rot) + py * Math.cos(rot);
+        j ? g.lineTo(qx, qy) : g.moveTo(qx, qy);
+      }
+      g.closePath();
+      const l = 30 + rnd() * 22 + depth * 8;
+      g.fillStyle = `hsl(${22 + rnd() * 10}, ${48 + rnd() * 18}%, ${l}%)`;
+      g.globalAlpha = 0.35 + depth * 0.4; g.fill();
+      g.globalAlpha = 0.5; g.strokeStyle = 'rgba(20,8,2,.8)'; g.lineWidth = 0.6 + depth * 1.4; g.stroke();
+      if (rnd() < 0.5) { g.globalAlpha = 0.25; g.strokeStyle = 'rgba(255,215,160,.9)'; g.lineWidth = 0.6;
+        g.beginPath(); g.moveTo(x - rx * 0.6, y - ry * 0.5); g.lineTo(x + rx * 0.5, y - ry * 0.7); g.stroke(); }
+      g.globalAlpha = 1;
+    }
+    /* fine regolith speckle */
+    for (let i = 0; i < W * H / 90; i++) {
+      const x = rnd() * W, y = rnd() * H; if (y < hz(x)) continue;
+      g.fillStyle = rnd() < 0.5 ? 'rgba(15,6,1,.35)' : 'rgba(255,200,140,.12)';
+      g.fillRect(x, y, 1.2, 1.2);
+    }
+    /* thick-atmosphere haze: distant ground fades into the glow */
+    g.save(); g.beginPath(); g.moveTo(0, H);
+    for (let x = 0; x <= W; x += 8) g.lineTo(x, hz(x)); g.lineTo(W, H); g.closePath(); g.clip();
+    gr = g.createLinearGradient(0, 0, 0, H * 0.75);
+    gr.addColorStop(0, 'rgba(240,170,90,.75)'); gr.addColorStop(0.35, 'rgba(200,110,45,.35)'); gr.addColorStop(1, 'rgba(120,55,15,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, W, H); g.restore();
+    /* lander ring with its toothed rim along the bottom, seen from above */
+    const cy = H * 1.62, R = H * 0.78;
+    g.save(); g.beginPath(); g.ellipse(W / 2, cy, W * 0.62, R, 0, Math.PI, 2 * Math.PI); g.lineTo(W, H); g.lineTo(0, H); g.closePath();
+    gr = g.createLinearGradient(0, H * 0.82, 0, H);
+    gr.addColorStop(0, '#3c3a36'); gr.addColorStop(0.4, '#23211e'); gr.addColorStop(1, '#0c0b0a');
+    g.fillStyle = gr; g.fill(); g.restore();
+    const teeth = 46;
+    for (let i = 0; i <= teeth; i++) {
+      const a = Math.PI + (i / teeth) * Math.PI;
+      const x = W / 2 + Math.cos(a) * W * 0.62, y = cy + Math.sin(a) * R;
+      if (y > H + 10) continue;
+      const nx = Math.cos(a), ny = Math.sin(a), tw = W * 0.62 * Math.PI / teeth * 0.32, tl = H * 0.05;
+      g.beginPath();
+      g.moveTo(x - ny * tw, y + nx * tw * 0.4); g.lineTo(x + nx * tl * 0.2, y + ny * tl); g.lineTo(x + ny * tw, y - nx * tw * 0.4); g.closePath();
+      g.fillStyle = '#2c2926'; g.fill();
+      g.strokeStyle = 'rgba(255,190,120,.18)'; g.lineWidth = 1; g.stroke();
+    }
+    /* calibration strip on the ring (stylised) */
+    const sw = Math.min(26, W * 0.022), sx = W * 0.62, sy = H - sw * 2.4;
+    ['#efe7d6', '#7a776f', '#2b2a28', '#b5452c', '#3f7a4a', '#2f4f8a'].forEach((c, i) => {
+      g.fillStyle = c; g.globalAlpha = 0.75; g.fillRect(sx + i * sw * 1.15, sy, sw, sw * 1.4);
+    });
+    g.globalAlpha = 1;
+    /* orange cast + soft bloom */
+    g.globalCompositeOperation = 'soft-light';
+    g.fillStyle = 'rgba(255,140,50,.35)'; g.fillRect(0, 0, W, H);
+    g.globalCompositeOperation = 'source-over';
+  }
+  let t = 0;
+  window.addEventListener('resize', () => { clearTimeout(t); t = setTimeout(paint, 150); });
+  paint();
+})();
+</script>
+</body>
+</html>
