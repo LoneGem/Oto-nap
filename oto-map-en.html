@@ -865,20 +865,20 @@ function drawSand() {
 
 
 /* ---------- chord sand: music theory on the Chladni plate ---------- */
-const CH = {"play": "▶ Play", "stop": "■ Stop", "rough": "Roughness", "outside": "Notes outside the key:", "info": "Chord:", "cat": {"dia": "Diatonic", "borrow": "Borrowed from minor", "secdom": "Secondary dominant", "mediant": "Chromatic mediant", "dorian": "Dorian IV", "harmV": "Harmonic minor", "tritone": "Tritone substitution", "neap": "Neapolitan", "blues": "Blues seventh", "cliche": "Line cliché", "mod": "Key change", "phryg": "Phrygian ♭II", "picardy": "Picardy third"}, "preset": {"dia": "Diatonic I–vi–IV–V", "iiVI": "ii–V–I", "oudou": "Royal Road IV–V–iii–vi", "canon": "Canon progression", "komuro": "Komuro progression vi–IV–V–I", "twoofus": "Just the Two of Us progression", "creep": "Creep style (mediant + borrowed iv)", "sweet": "Sweet Child style (♭VII)", "jude": "Hey Jude coda style (♭VII)", "yesterday": "Yesterday style (secondary dominant)", "something": "Something style (C7, D7)", "hotel": "Hotel California style (Dorian IV, harmonic V)", "blues": "12-bar blues", "tritone": "Ipanema style (tritone sub G♭7)", "neap": "Moonlight style (Neapolitan)", "cliche": "Stairway style (line cliché)", "phryg": "Misirlou style (Phrygian)", "picardy": "Picardy third", "walrus": "I Am the Walrus style (all major)", "truck": "Up a semitone for the last chorus", "giant": "Giant Steps (Coltrane changes)"}};
+const CH = {"play": "▶ Play", "stop": "■ Stop", "rough": "Roughness", "outside": "Notes outside the key:", "info": "Chord:", "cat": {"dia": "Diatonic", "borrow": "Borrowed from minor", "secdom": "Secondary dominant", "mediant": "Chromatic mediant", "dorian": "Dorian IV", "harmV": "Harmonic minor", "tritone": "Tritone substitution", "neap": "Neapolitan", "blues": "Blues seventh", "cliche": "Line cliché", "mod": "Key change", "phryg": "Phrygian ♭II", "picardy": "Picardy third"}, "preset": {"dia": "Diatonic I–vi–IV–V", "iiVI": "ii–V–I", "oudou": "Royal Road IV–V–iii–vi", "canon": "Canon progression", "komuro": "Komuro progression vi–IV–V–I", "twoofus": "Just the Two of Us progression", "senmeri": "Merry Christmas Mr. Lawrence style (never back to I)", "kaze": "Kaze wo Atsumete style (IV/V, major II, ♭VI)", "tennen": "Kimi wa Tennenshoku style (intro key shift, cliché, borrowed iv)", "creep": "Creep style (mediant + borrowed iv)", "sweet": "Sweet Child style (♭VII)", "jude": "Hey Jude coda style (♭VII)", "yesterday": "Yesterday style (secondary dominant)", "something": "Something style (C7, D7)", "hotel": "Hotel California style (Dorian IV, harmonic V)", "blues": "12-bar blues", "tritone": "Ipanema style (tritone sub G♭7)", "neap": "Moonlight style (Neapolitan)", "cliche": "Stairway style (line cliché)", "phryg": "Misirlou style (Phrygian)", "picardy": "Picardy third", "walrus": "I Am the Walrus style (all major)", "truck": "Up a semitone for the last chorus", "giant": "Giant Steps (Coltrane changes)"}};
 const CAT = {
   dia: { c: '#f0dcc0' }, borrow: { c: '#b07cff' }, secdom: { c: '#ff9a3d' }, mediant: { c: '#5fd3ff' },
   dorian: { c: '#5fe08a' }, harmV: { c: '#ffd84a' }, tritone: { c: '#ff6fb5' }, neap: { c: '#ff3b5c' },
   blues: { c: '#c98a5a' }, cliche: { c: '#9fb3c8' }, mod: { c: '#ff4b2b' }, phryg: { c: '#2fe0c8' }, picardy: { c: '#fff1b8' }
 };
 const QUAL = { '': [0, 4, 7], m: [0, 3, 7], dim: [0, 3, 6], aug: [0, 4, 8], '7': [0, 4, 7, 10], maj7: [0, 4, 7, 11], m7: [0, 3, 7, 10],
-  m7b5: [0, 3, 6, 10], '6': [0, 4, 7, 9], m6: [0, 3, 7, 9], dim7: [0, 3, 6, 9] };
+  m7b5: [0, 3, 6, 10], '6': [0, 4, 7, 9], m6: [0, 3, 7, 9], dim7: [0, 3, 6, 9], mM7: [0, 3, 7, 11] };
 const PC = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 const SHARP = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const FLAT = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
 const pcOf = s => (PC[s[0]] + (s[1] === '#' ? 1 : s[1] === 'b' ? 11 : 0)) % 12;
 function parseChord(sym) {
-  const m = /^([A-G][#b]?)(maj7|m7b5|dim7|dim|aug|m7|m6|m|7|6)?(?:\/([A-G][#b]?))?$/.exec(sym);
+  const m = /^([A-G][#b]?)(maj7|mM7|m7b5|dim7|dim|aug|m7|m6|m|7|6)?(?:\/([A-G][#b]?))?$/.exec(sym);
   if (!m) return null;
   const root = pcOf(m[1]), q = m[2] || '';
   return { root, q, bass: m[3] ? pcOf(m[3]) : root, pcs: QUAL[q].map(i => (root + i) % 12) };
@@ -886,7 +886,7 @@ function parseChord(sym) {
 const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
 function voice(ch) {
   let r = 48 + ch.root; if (r < 55) r += 12;
-  const notes = QUAL[ch.q].map(i => r + i);
+  const notes = QUAL[ch.q].map((i, k) => r + i + (k === 1 && QUAL[ch.q].length > 2 ? 12 : 0));   /* open voicing: 3rd up an octave, like a pianist would spread it */
   let b = 36 + ch.bass; if (b < 40) b += 12;
   return { bass: b, notes };
 }
@@ -966,6 +966,9 @@ const PRESETS = [
   { id: 'canon', bpm: 96, key: 'C', steps: 'C:dia G:dia Am:dia Em:dia F:dia C:dia F:dia G:dia' },
   { id: 'komuro', bpm: 128, key: 'C', steps: 'Am:dia F:dia G:dia C:dia' },
   { id: 'twoofus', bpm: 96, key: 'Ab', steps: 'Dbmaj7:dia:4 C7:secdom:4 Fm7:dia:4 Ebm7:secdom:2 Ab7:secdom:2' },
+  { id: 'senmeri', bpm: 100, key: 'Db', steps: 'Gbmaj7:dia:4 Ab/Gb:dia:4 Fm7:dia:4 Bbm:dia:4' },
+  { id: 'kaze', bpm: 83, key: 'D', steps: 'Dmaj7:dia G6/A:dia Dmaj7:dia G6/A:dia Bm7:dia E:secdom Gmaj7:dia Bm7:dia E:secdom Bm7:dia D7:secdom Gmaj7:dia Bm7:dia E:secdom G6/A:dia:4 Bbmaj7:borrow:4 G/A:dia A:dia' },
+  { id: 'tennen', bpm: 140, key: 'D', steps: 'E:mod A:mod B:mod:4 D:dia Dmaj7:cliche D6:cliche Dmaj7:cliche Em:dia EmM7:cliche Em7:cliche A7:dia G:dia F#m:dia Bm:dia Gm:borrow F#m7:dia B7:secdom Em7:dia E7:secdom A:dia:4' },
   { id: 'creep', bpm: 92, key: 'G', steps: 'G:dia B:mediant C:dia Cm:borrow' },
   { id: 'sweet', bpm: 120, key: 'D', steps: 'D:dia C:borrow G:dia D:dia' },
   { id: 'jude', bpm: 74, key: 'F', steps: 'F:dia Eb:borrow Bb:dia F:dia' },
