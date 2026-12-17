@@ -107,6 +107,20 @@ details { color: var(--muted); }
 details summary { cursor: pointer; color: var(--ink); font-weight: 500; }
 details ul { margin: 8px 0 0; padding-left: 20px; }
 .note { color: var(--warn); margin: 0; }
+.chpanel { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 12px; display: flex; flex-direction: column; gap: 10px; }
+.chpanel h3 { margin: 0; font-size: 15px; }
+.chrow { display: flex; flex-wrap: wrap; gap: 6px; }
+.chb { appearance: none; border: 1px solid var(--cc); background: color-mix(in srgb, var(--cc) 12%, var(--surface)); color: var(--ink); border-radius: 8px; padding: 6px 10px; min-width: 64px; min-height: 44px; display: flex; flex-direction: column; align-items: center; font: inherit; cursor: pointer; }
+.chb b { font-family: var(--font-mono); font-weight: 500; color: var(--cc); }
+.chb span { font-size: 12px; color: var(--muted); }
+.chb:hover { background: color-mix(in srgb, var(--cc) 28%, var(--surface)); }
+.chstrip { display: flex; flex-wrap: wrap; gap: 4px; min-height: 0; }
+.chs { font-family: var(--font-mono); font-size: 12px; padding: 2px 7px; border-radius: 6px; border: 1px solid color-mix(in srgb, var(--cc) 50%, transparent); color: var(--cc); }
+.chs.on { background: var(--cc); color: #140803; }
+.chnow { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: baseline; color: var(--muted); font-size: 13px; min-height: 1.6em; }
+.chbig { font-family: var(--font-mono); font-size: 24px; }
+.chlegend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--muted); }
+.chl i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
 /* ---------- Venus background ---------- */
 #venus { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: -3; display: block; }
 .vfx { position: fixed; inset: 0; pointer-events: none; }
@@ -185,6 +199,26 @@ h1 { font-family: var(--font-mono); font-weight: 500; letter-spacing: .08em; tex
   <section class="panel" id="vSand" aria-label="Sand" hidden>
     <header><h2>Sand patterns (Chladni figures)</h2><span class="cap" id="sandInfo"></span></header>
     <canvas id="sand"></canvas>
+    <div class="chpanel" aria-label="Play chords on the sand">
+      <h3>Play chords on the sand</h3>
+      <p class="cap">Each note of the chord adds its own pattern. The rougher the harmony, the less the sand settles, and the more notes outside the key, the more the lines bend. The colour shows what kind of chord it is (how it leaves the key).</p>
+      <div class="bar">
+        <label>Key <select id="chKey" aria-label="Key"></select></label>
+        <select id="chMode" aria-label="Major/minor"><option value="major">Major</option><option value="minor">Minor</option></select>
+        <label class="splitchk"><input type="checkbox" id="chSev"> Sevenths</label>
+        <button class="btn" id="chOff" type="button">Back to track pattern</button>
+      </div>
+      <div class="chrow" id="chDia"></div>
+      <div class="chrow" id="chEx"></div>
+      <div class="bar">
+        <select id="chPreset" aria-label="Progression"></select>
+        <button class="btn primary" id="chPlay" type="button">▶ Play</button>
+        <label class="splitchk"><input type="checkbox" id="chLoop" checked> Loop</label>
+      </div>
+      <div class="chstrip" id="chStrip"></div>
+      <div class="chnow" id="chNow" aria-live="polite"></div>
+      <div class="chlegend" id="chLegend"></div>
+    </div>
     <p class="cap">When a plate is vibrated by a speaker, sand gathers on the lines that do not move (the nodes) and forms a pattern. This recreates it from the main frequency of the sound: low sounds make coarse patterns, high sounds fine ones. With files loaded, hover over a track or select its row to see that track's pattern.</p>
   </section>
 
@@ -803,6 +837,7 @@ function sandTarget() {
   return doms.find(d => d.id === state.hover) || doms[Math.floor(performance.now() / 3500) % doms.length];
 }
 function drawSand() {
+  if (chord.active && chord.cur) { drawChordSand(); return; }
   const { g, w, h } = fit($('#sand'));
   const tg = sandTarget();
   sand.lf += (Math.log2(tg.f) - sand.lf) * 0.05; sand.e += (tg.e - sand.e) * 0.1;
@@ -826,6 +861,211 @@ function drawSand() {
     g.fillRect(ox + x * S, oy + y * S, 1.6, 1.6);
   }
   if ((sand.tick++ % 12) === 0) $('#sandInfo').textContent = (tg.name ? tg.name + ' / ' : '') + 'Main frequency approx. ' + Math.round(Math.pow(2, sand.lf)) + ' Hz';
+}
+
+
+/* ---------- chord sand: music theory on the Chladni plate ---------- */
+const CH = {"play": "▶ Play", "stop": "■ Stop", "rough": "Roughness", "outside": "Notes outside the key:", "info": "Chord:", "cat": {"dia": "Diatonic", "borrow": "Borrowed from minor", "secdom": "Secondary dominant", "mediant": "Chromatic mediant", "dorian": "Dorian IV", "harmV": "Harmonic minor", "tritone": "Tritone substitution", "neap": "Neapolitan", "blues": "Blues seventh", "cliche": "Line cliché", "mod": "Key change", "phryg": "Phrygian ♭II", "picardy": "Picardy third"}, "preset": {"dia": "Diatonic I–vi–IV–V", "iiVI": "ii–V–I", "creep": "Creep style (mediant + borrowed iv)", "sweet": "Sweet Child style (♭VII)", "jude": "Hey Jude coda style (♭VII)", "yesterday": "Yesterday style (secondary dominant)", "something": "Something style (C7, D7)", "hotel": "Hotel California style (Dorian IV, harmonic V)", "blues": "12-bar blues", "tritone": "Ipanema style (tritone sub G♭7)", "neap": "Moonlight style (Neapolitan)", "cliche": "Stairway style (line cliché)", "phryg": "Misirlou style (Phrygian)", "picardy": "Picardy third", "walrus": "I Am the Walrus style (all major)", "truck": "Up a semitone for the last chorus", "giant": "Giant Steps (Coltrane changes)"}};
+const CAT = {
+  dia: { c: '#f0dcc0' }, borrow: { c: '#b07cff' }, secdom: { c: '#ff9a3d' }, mediant: { c: '#5fd3ff' },
+  dorian: { c: '#5fe08a' }, harmV: { c: '#ffd84a' }, tritone: { c: '#ff6fb5' }, neap: { c: '#ff3b5c' },
+  blues: { c: '#c98a5a' }, cliche: { c: '#9fb3c8' }, mod: { c: '#ff4b2b' }, phryg: { c: '#2fe0c8' }, picardy: { c: '#fff1b8' }
+};
+const QUAL = { '': [0, 4, 7], m: [0, 3, 7], dim: [0, 3, 6], aug: [0, 4, 8], '7': [0, 4, 7, 10], maj7: [0, 4, 7, 11], m7: [0, 3, 7, 10],
+  m7b5: [0, 3, 6, 10], '6': [0, 4, 7, 9], m6: [0, 3, 7, 9], dim7: [0, 3, 6, 9] };
+const PC = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+const SHARP = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+const FLAT = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
+const pcOf = s => (PC[s[0]] + (s[1] === '#' ? 1 : s[1] === 'b' ? 11 : 0)) % 12;
+function parseChord(sym) {
+  const m = /^([A-G][#b]?)(maj7|m7b5|dim7|dim|aug|m7|m6|m|7|6)?(?:\/([A-G][#b]?))?$/.exec(sym);
+  if (!m) return null;
+  const root = pcOf(m[1]), q = m[2] || '';
+  return { root, q, bass: m[3] ? pcOf(m[3]) : root, pcs: QUAL[q].map(i => (root + i) % 12) };
+}
+const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
+function voice(ch) {
+  let r = 48 + ch.root; if (r < 55) r += 12;
+  const notes = QUAL[ch.q].map(i => r + i);
+  let b = 36 + ch.bass; if (b < 40) b += 12;
+  return { bass: b, notes };
+}
+/* Plomp-Levelt roughness of the voiced chord, 0 = smooth, 1 = cluster */
+function roughness(ms) {
+  const parts = [];
+  for (const m of ms) for (let k = 1; k <= 6; k++) parts.push([mtof(m) * k, Math.pow(0.88, k - 1)]);
+  let D = 0;
+  for (let i = 0; i < parts.length; i++) for (let j = i + 1; j < parts.length; j++) {
+    const [a, x] = parts[i], [b, y] = parts[j], fm = Math.min(a, b), d = Math.abs(a - b), s = 0.24 / (0.021 * fm + 19);
+    D += x * y * (Math.exp(-3.5 * s * d) - Math.exp(-5.75 * s * d));
+  }
+  return clamp((D / ms.length - 0.2) / 0.4, 0, 1);
+}
+const JI = [[1, 1], [16, 15], [9, 8], [6, 5], [5, 4], [4, 3], [45, 32], [3, 2], [8, 5], [5, 3], [7, 4], [15, 8]];
+const gcd = (a, b) => b ? gcd(b, a % b) : a;
+function harmonics(ints) {
+  const rs = [...new Set(ints)].map(i => { const [n, d] = JI[((i % 12) + 12) % 12]; return [n * Math.pow(2, Math.floor(i / 12)), d]; });
+  let L = 1; for (const [, d] of rs) L = L * d / gcd(L, d);
+  let h = rs.map(([n, d]) => n * L / d);
+  const g = h.reduce((a, b) => gcd(a, b)); h = h.map(x => x / g);
+  const mx = Math.max(...h);
+  if (mx > 16) h = h.map(x => Math.max(1, Math.round(x * 16 / mx)));   /* too complex for the plate: common lines are lost */
+  return [...new Set(h)];
+}
+const MAJ = [0, 2, 4, 5, 7, 9, 11], MIN = [0, 2, 3, 5, 7, 8, 10];
+const PAL = {
+  major: { dia: [['I', 0, '', 'maj7'], ['ii', 2, 'm', 'm7'], ['iii', 4, 'm', 'm7'], ['IV', 5, '', 'maj7'], ['V', 7, '', '7'], ['vi', 9, 'm', 'm7'], ['vii°', 11, 'dim', 'm7b5']],
+    ex: [['♭VII', 10, '', 'borrow'], ['iv', 5, 'm', 'borrow'], ['♭VI', 8, '', 'borrow'], ['V7/V', 2, '7', 'secdom'], ['V7/vi', 4, '7', 'secdom'],
+      ['III', 4, '', 'mediant'], ['♭II', 1, '', 'neap'], ['♭II7', 1, '7', 'tritone'], ['I7', 0, '7', 'blues']] },
+  minor: { dia: [['i', 0, 'm', 'm7'], ['ii°', 2, 'dim', 'm7b5'], ['♭III', 3, '', 'maj7'], ['iv', 5, 'm', 'm7'], ['v', 7, 'm', 'm7'], ['♭VI', 8, '', 'maj7'], ['♭VII', 10, '', '7']],
+    ex: [['V', 7, '', 'harmV'], ['V7', 7, '7', 'harmV'], ['vii°7', 11, 'dim7', 'harmV'], ['IV', 5, '', 'dorian'], ['♭II', 1, '', 'neap'],
+      ['♭II7', 1, '7', 'tritone'], ['I', 0, '', 'picardy']] }
+};
+const chord = { active: false, cur: null, ctx: null, playing: null, key: 0, mode: 'major', sev: false };
+const keySpell = k => ([5, 10, 3, 8, 1, 6].includes(chord.mode === 'minor' ? (k + 3) % 12 : k) ? FLAT : SHARP);
+function symFor(deg, q, r) { return (r && r[0] === '♭' ? FLAT : keySpell(chord.key))[(chord.key + deg) % 12] + q; }
+function scaleOf(key, mode) { return (mode === 'minor' ? MIN : MAJ).map(i => (key + i) % 12); }
+function setChord(sym, cat, roman, keyPc, mode) {
+  const ch = parseChord(sym); if (!ch) return;
+  const v = voice(ch), sc = scaleOf(keyPc ?? chord.key, mode || chord.mode);
+  const outside = ch.pcs.filter(p => !sc.includes(p)).length;
+  /* each note becomes a plate mode numbered by its just-intonation harmonic over the bass:
+     simple ratios (4:5:6) give small shared numbers and clear lines, complex ones a busy plate */
+  const hs = harmonics([v.bass, ...v.notes].map(m => m - v.bass));
+  const modes = hs.map(h => ({ a: [h, h + 1], b: [h, h + 1], t: 0, w: 1 }));
+  /* notes outside the key bend the plate: diatonic chords keep straight, symmetric lines; the further out, the stronger the warp */
+  chord.cur = { sym, cat, roman: roman || '', modes, rough: roughness([v.bass, ...v.notes]), outside, warp: Math.min(0.09, 0.03 * outside + (cat === 'mod' ? 0.02 : 0)), wph: ch.root * 0.52, col: (CAT[cat] || CAT.dia).c };
+  chord.active = true;
+  sound(v, (60 / (chord.playing ? chord.playing.bpm : 90)) * (chord.playing ? chord.playing.cur.beats : 3));
+  renderChordInfo();
+}
+function audio() {
+  if (!chord.ctx) { const A = window.AudioContext || window.webkitAudioContext; if (!A) return null; chord.ctx = new A(); }
+  if (chord.ctx.state === 'suspended') chord.ctx.resume();
+  return chord.ctx;
+}
+function sound(v, dur) {
+  const ctx = audio(); if (!ctx) return;
+  const t0 = ctx.currentTime + 0.02, out = ctx.createGain(); out.gain.value = 0.16; out.connect(ctx.destination);
+  const all = [v.bass, ...v.notes];
+  all.forEach((m, i) => {
+    for (const det of [-4, 4]) {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = i === 0 ? 'sine' : 'triangle'; o.frequency.value = mtof(m); o.detune.value = det;
+      g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(i === 0 ? 0.5 : 0.28, t0 + 0.04);
+      g.gain.setTargetAtTime(0, t0 + Math.max(0.15, dur - 0.12), 0.12);
+      o.connect(g); g.connect(out); o.start(t0); o.stop(t0 + dur + 0.6);
+    }
+  });
+}
+/* presets: only chord symbols (the harmony), with what kind of exception each chord is */
+const PRESETS = [
+  { id: 'dia', bpm: 92, key: 'C', steps: 'C:dia Am:dia F:dia G:dia' },
+  { id: 'iiVI', bpm: 92, key: 'C', steps: 'Dm7:dia G7:dia Cmaj7:dia:4' },
+  { id: 'creep', bpm: 92, key: 'G', steps: 'G:dia B:mediant C:dia Cm:borrow' },
+  { id: 'sweet', bpm: 120, key: 'D', steps: 'D:dia C:borrow G:dia D:dia' },
+  { id: 'jude', bpm: 74, key: 'F', steps: 'F:dia Eb:borrow Bb:dia F:dia' },
+  { id: 'yesterday', bpm: 96, key: 'F', steps: 'F:dia Em7:secdom A7:secdom Dm:dia' },
+  { id: 'something', bpm: 66, key: 'C', steps: 'C:dia Cmaj7:dia C7:secdom F:dia D7:secdom G:dia' },
+  { id: 'hotel', bpm: 74, key: 'Bm', steps: 'Bm:dia F#:harmV A:dia E:dorian G:dia D:dia Em:dia F#:harmV' },
+  { id: 'blues', bpm: 150, key: 'A', steps: 'A7:blues:4 A7:blues:4 A7:blues:4 A7:blues:4 D7:blues:4 D7:blues:4 A7:blues:4 A7:blues:4 E7:dia:4 D7:blues:4 A7:blues:4 E7:dia:4' },
+  { id: 'tritone', bpm: 120, key: 'F', steps: 'Fmaj7:dia:4 G7:secdom:4 Gm7:dia:4 Gb7:tritone:4 Fmaj7:dia:4' },
+  { id: 'neap', bpm: 60, key: 'C#m', steps: 'C#m:dia D/F#:neap G#7:harmV C#m:dia' },
+  { id: 'cliche', bpm: 76, key: 'Am', steps: 'Am:dia Am/G#:cliche Am/G:dia D/F#:dorian Fmaj7:dia' },
+  { id: 'phryg', bpm: 100, key: 'E', steps: 'E:dia F:phryg E:dia F:phryg' },
+  { id: 'picardy', bpm: 70, key: 'Am', steps: 'Am:dia Dm:dia E7:harmV A:picardy:4' },
+  { id: 'walrus', bpm: 100, key: 'A', steps: 'A:dia B:secdom C:borrow D:dia E:dia F:borrow G:borrow A:dia' },
+  { id: 'truck', bpm: 104, key: 'G', steps: 'G:dia C:dia D:dia G:dia Ab:mod Db:mod Eb:mod Ab:mod' },
+  { id: 'giant', bpm: 132, key: 'B', steps: 'Bmaj7:dia:2 D7:mod:2 Gmaj7:mod:2 Bb7:mod:2 Ebmaj7:mod:4 Am7:mod:2 D7:mod:2 Gmaj7:mod:2 Bb7:mod:2 Ebmaj7:mod:2 F#7:dia:2 Bmaj7:dia:4 Fm7:mod:2 Bb7:mod:2 Ebmaj7:mod:4 Am7:mod:2 D7:mod:2 Gmaj7:mod:4 C#m7:dia:2 F#7:dia:2 Bmaj7:dia:4 Fm7:mod:2 Bb7:mod:2 Ebmaj7:mod:4 C#m7:dia:2 F#7:dia:2' }
+];
+const parseSteps = s => s.split(' ').map(x => { const [sym, cat, b] = x.split(':'); return { sym, cat: cat || 'dia', beats: +(b || 2) * 1 || 2 }; });
+function presetKey(p) { const m = p.key.endsWith('m'); return { pc: pcOf(p.key.replace(/m$/, '')), mode: m ? 'minor' : 'major' }; }
+function playPreset(id) {
+  stopChords(true);
+  const p = PRESETS.find(x => x.id === id); if (!p) return;
+  const k = presetKey(p); chord.key = k.pc; chord.mode = k.mode;
+  $('#chKey').value = String(k.pc); $('#chMode').value = k.mode; renderPalette();
+  const steps = parseSteps(p.steps).map(s => ({ ...s, beats: s.beats }));
+  chord.playing = { p, steps, i: 0, bpm: p.bpm, cur: steps[0], timer: 0 };
+  renderStrip();
+  $('#chPlay').textContent = CH.stop;
+  const tick = () => {
+    const P = chord.playing; if (!P) return;
+    if (P.i >= P.steps.length) { if ($('#chLoop').checked) P.i = 0; else { stopChords(false); return; } }
+    const s = P.steps[P.i]; P.cur = s;
+    setChord(s.sym, s.cat, '', k.pc, k.mode);
+    renderStrip();
+    P.i++;
+    P.timer = setTimeout(tick, s.beats * 60000 / P.bpm);
+  };
+  tick();
+}
+function stopChords(keepActive) {
+  if (chord.playing) clearTimeout(chord.playing.timer);
+  chord.playing = null;
+  $('#chPlay').textContent = CH.play;
+  renderStrip();
+  if (!keepActive) { /* keep the last pattern on the plate */ }
+}
+function renderPalette() {
+  const P = PAL[chord.mode];
+  const btn = (r, deg, q, cat) => {
+    const sym = symFor(deg, q, r);
+    return `<button type="button" class="chb" data-sym="${esc(sym)}" data-cat="${cat}" data-r="${esc(r)}" style="--cc:${CAT[cat].c}"><b>${esc(r)}</b><span>${esc(sym)}</span></button>`;
+  };
+  $('#chDia').innerHTML = P.dia.map(([r, d, q, q7]) => btn(chord.sev ? (r + '7').replace('°7', 'ø7') : r, d, chord.sev ? q7 : q, 'dia')).join('');
+  $('#chEx').innerHTML = P.ex.map(([r, d, q, cat]) => btn(r, d, q, cat)).join('');
+}
+function renderStrip() {
+  const P = chord.playing;
+  $('#chStrip').innerHTML = P ? P.steps.map((s, i) => `<span class="chs${i === P.i - 1 ? ' on' : ''}" style="--cc:${CAT[s.cat].c}">${esc(s.sym)}</span>`).join('') : '';
+}
+function renderChordInfo() {
+  const c = chord.cur; if (!c) return;
+  $('#chNow').innerHTML = `<span class="chbig" style="color:${c.col}">${esc(c.sym)}</span>`
+    + `<span>${c.roman ? esc(c.roman) + ' · ' : ''}${esc(CH.cat[c.cat] || '')}</span>`
+    + `<span>${esc(CH.rough)} ${Math.round(c.rough * 100)}%</span>`
+    + `<span>${esc(CH.outside)} ${c.outside}</span>`;
+}
+function drawChordSand() {
+  const { g, w, h } = fit($('#sand'));
+  const c = chord.cur; if (!c) return;
+  const P = Math.PI, base = 0.045 * (reduceMotion ? 0.4 : 1), jit = 0.004 * c.rough;
+  g.fillStyle = 'rgba(18,8,4,0.35)'; g.fillRect(0, 0, w, h);
+  const S = Math.min(w, h), ox = (w - S) / 2, oy = (h - S) / 2;
+  g.fillStyle = c.col;
+  const M = c.modes, wsum = M.reduce((a, m) => a + m.w, 0);
+  for (let k = 0; k < SAND_N; k++) {
+   let x = sand.x[k], y = sand.y[k];
+   for (let sub = 0; sub < 3; sub++) {   /* a few shakes per frame so the sand settles in about a second */
+    let v = 0;
+    const wx = c.warp ? x + c.warp * Math.sin(2 * P * (y * 1.5) + c.wph) : x, wy = c.warp ? y + c.warp * Math.sin(2 * P * (x * 1.5) - c.wph) : y;
+    for (const m of M) {
+      const [n1, m1] = m.a;
+      v += m.w * (Math.cos(n1 * P * wx) * Math.cos(m1 * P * wy) - Math.cos(m1 * P * wx) * Math.cos(n1 * P * wy));
+    }
+    v = Math.abs(v) / wsum;
+    x += (Math.random() - 0.5) * (base * v + jit); y += (Math.random() - 0.5) * (base * v + jit);
+    if (x < 0) x = -x; else if (x > 1) x = 2 - x;
+    if (y < 0) y = -y; else if (y > 1) y = 2 - y;
+   }
+    sand.x[k] = x; sand.y[k] = y;
+    g.fillRect(ox + x * S, oy + y * S, 1.6, 1.6);
+  }
+  if ((sand.tick++ % 12) === 0) $('#sandInfo').textContent = CH.info + ' ' + c.sym;
+}
+{
+  $('#chKey').innerHTML = SHARP.map((n, i) => `<option value="${i}">${[1, 3, 6, 8, 10].includes(i) ? n + '/' + FLAT[i] : n}</option>`).join('');
+  $('#chPreset').innerHTML = PRESETS.map(p => `<option value="${p.id}">${esc(CH.preset[p.id])}</option>`).join('');
+  $('#chLegend').innerHTML = Object.keys(CAT).map(k => `<span class="chl"><i style="background:${CAT[k].c}"></i>${esc(CH.cat[k])}</span>`).join('');
+  renderPalette();
+  $('#chKey').addEventListener('change', e => { stopChords(true); chord.key = +e.target.value; renderPalette(); });
+  $('#chMode').addEventListener('change', e => { stopChords(true); chord.mode = e.target.value; renderPalette(); });
+  $('#chSev').addEventListener('change', e => { chord.sev = e.target.checked; renderPalette(); });
+  const onPal = e => { const b = e.target.closest('.chb'); if (!b) return; stopChords(true); setChord(b.dataset.sym, b.dataset.cat, b.dataset.r); };
+  $('#chDia').addEventListener('click', onPal); $('#chEx').addEventListener('click', onPal);
+  $('#chPlay').addEventListener('click', () => { chord.playing ? stopChords(false) : playPreset($('#chPreset').value); });
+  $('#chOff').addEventListener('click', () => { stopChords(false); chord.active = false; chord.cur = null; $('#chNow').innerHTML = ''; });
 }
 
 /* ---------- view switching ---------- */
