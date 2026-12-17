@@ -865,7 +865,7 @@ function drawSand() {
 
 
 /* ---------- chord sand: music theory on the Chladni plate ---------- */
-const CH = {"play": "▶ 再生", "stop": "■ 停止", "rough": "響きの濁り", "outside": "調の外の音:", "info": "和音:", "cat": {"dia": "ダイアトニック", "borrow": "短調から借りる", "secdom": "セカンダリー・ドミナント", "mediant": "3度離れたメジャー", "dorian": "ドリアンの IV", "harmV": "和声的短音階", "tritone": "裏コード", "neap": "ナポリの和音", "blues": "ブルースのセブンス", "cliche": "ライン・クリシェ", "mod": "転調・調ごと移る", "phryg": "フリジアンの ♭II", "picardy": "ピカルディの3度"}, "preset": {"dia": "ダイアトニック I–vi–IV–V", "iiVI": "ii–V–I", "creep": "Creep 型 (3度メジャー＋借用 iv)", "sweet": "Sweet Child 型 (♭VII)", "jude": "Hey Jude のコーダ型 (♭VII)", "yesterday": "Yesterday 型 (セカンダリー・ドミナント)", "something": "Something 型 (C7, D7)", "hotel": "Hotel California 型 (ドリアン IV・和声的 V)", "blues": "12小節ブルース", "tritone": "Ipanema 型 (裏コード G♭7)", "neap": "月光型 (ナポリの和音)", "cliche": "Stairway 型 (ライン・クリシェ)", "phryg": "Misirlou 型 (フリジアン)", "picardy": "ピカルディの3度", "walrus": "I Am the Walrus 型 (全部メジャー)", "truck": "最後に半音上へ転調", "giant": "Giant Steps (コルトレーン・チェンジ)"}};
+const CH = {"play": "▶ 再生", "stop": "■ 停止", "rough": "響きの濁り", "outside": "調の外の音:", "info": "和音:", "cat": {"dia": "ダイアトニック", "borrow": "短調から借りる", "secdom": "セカンダリー・ドミナント", "mediant": "3度離れたメジャー", "dorian": "ドリアンの IV", "harmV": "和声的短音階", "tritone": "裏コード", "neap": "ナポリの和音", "blues": "ブルースのセブンス", "cliche": "ライン・クリシェ", "mod": "転調・調ごと移る", "phryg": "フリジアンの ♭II", "picardy": "ピカルディの3度"}, "preset": {"dia": "ダイアトニック I–vi–IV–V", "iiVI": "ii–V–I", "oudou": "王道進行 IV–V–iii–vi", "canon": "カノン進行", "komuro": "小室進行 vi–IV–V–I", "twoofus": "Just the Two of Us 進行 (丸サ進行)", "creep": "Creep 型 (3度メジャー＋借用 iv)", "sweet": "Sweet Child 型 (♭VII)", "jude": "Hey Jude のコーダ型 (♭VII)", "yesterday": "Yesterday 型 (セカンダリー・ドミナント)", "something": "Something 型 (C7, D7)", "hotel": "Hotel California 型 (ドリアン IV・和声的 V)", "blues": "12小節ブルース", "tritone": "Ipanema 型 (裏コード G♭7)", "neap": "月光型 (ナポリの和音)", "cliche": "Stairway 型 (ライン・クリシェ)", "phryg": "Misirlou 型 (フリジアン)", "picardy": "ピカルディの3度", "walrus": "I Am the Walrus 型 (全部メジャー)", "truck": "最後に半音上へ転調", "giant": "Giant Steps (コルトレーン・チェンジ)"}};
 const CAT = {
   dia: { c: '#f0dcc0' }, borrow: { c: '#b07cff' }, secdom: { c: '#ff9a3d' }, mediant: { c: '#5fd3ff' },
   dorian: { c: '#5fe08a' }, harmV: { c: '#ffd84a' }, tritone: { c: '#ff6fb5' }, neap: { c: '#ff3b5c' },
@@ -962,6 +962,10 @@ function sound(v, dur) {
 const PRESETS = [
   { id: 'dia', bpm: 92, key: 'C', steps: 'C:dia Am:dia F:dia G:dia' },
   { id: 'iiVI', bpm: 92, key: 'C', steps: 'Dm7:dia G7:dia Cmaj7:dia:4' },
+  { id: 'oudou', bpm: 92, key: 'C', steps: 'Fmaj7:dia G7:dia Em7:dia Am:dia' },
+  { id: 'canon', bpm: 96, key: 'C', steps: 'C:dia G:dia Am:dia Em:dia F:dia C:dia F:dia G:dia' },
+  { id: 'komuro', bpm: 128, key: 'C', steps: 'Am:dia F:dia G:dia C:dia' },
+  { id: 'twoofus', bpm: 96, key: 'Ab', steps: 'Dbmaj7:dia:4 C7:secdom:4 Fm7:dia:4 Ebm7:secdom:2 Ab7:secdom:2' },
   { id: 'creep', bpm: 92, key: 'G', steps: 'G:dia B:mediant C:dia Cm:borrow' },
   { id: 'sweet', bpm: 120, key: 'D', steps: 'D:dia C:borrow G:dia D:dia' },
   { id: 'jude', bpm: 74, key: 'F', steps: 'F:dia Eb:borrow Bb:dia F:dia' },

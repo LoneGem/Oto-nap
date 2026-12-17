@@ -865,7 +865,7 @@ function drawSand() {
 
 
 /* ---------- chord sand: music theory on the Chladni plate ---------- */
-const CH = {"play": "▶ Play", "stop": "■ Stop", "rough": "Roughness", "outside": "Notes outside the key:", "info": "Chord:", "cat": {"dia": "Diatonic", "borrow": "Borrowed from minor", "secdom": "Secondary dominant", "mediant": "Chromatic mediant", "dorian": "Dorian IV", "harmV": "Harmonic minor", "tritone": "Tritone substitution", "neap": "Neapolitan", "blues": "Blues seventh", "cliche": "Line cliché", "mod": "Key change", "phryg": "Phrygian ♭II", "picardy": "Picardy third"}, "preset": {"dia": "Diatonic I–vi–IV–V", "iiVI": "ii–V–I", "creep": "Creep style (mediant + borrowed iv)", "sweet": "Sweet Child style (♭VII)", "jude": "Hey Jude coda style (♭VII)", "yesterday": "Yesterday style (secondary dominant)", "something": "Something style (C7, D7)", "hotel": "Hotel California style (Dorian IV, harmonic V)", "blues": "12-bar blues", "tritone": "Ipanema style (tritone sub G♭7)", "neap": "Moonlight style (Neapolitan)", "cliche": "Stairway style (line cliché)", "phryg": "Misirlou style (Phrygian)", "picardy": "Picardy third", "walrus": "I Am the Walrus style (all major)", "truck": "Up a semitone for the last chorus", "giant": "Giant Steps (Coltrane changes)"}};
+const CH = {"play": "▶ Play", "stop": "■ Stop", "rough": "Roughness", "outside": "Notes outside the key:", "info": "Chord:", "cat": {"dia": "Diatonic", "borrow": "Borrowed from minor", "secdom": "Secondary dominant", "mediant": "Chromatic mediant", "dorian": "Dorian IV", "harmV": "Harmonic minor", "tritone": "Tritone substitution", "neap": "Neapolitan", "blues": "Blues seventh", "cliche": "Line cliché", "mod": "Key change", "phryg": "Phrygian ♭II", "picardy": "Picardy third"}, "preset": {"dia": "Diatonic I–vi–IV–V", "iiVI": "ii–V–I", "oudou": "Royal Road IV–V–iii–vi", "canon": "Canon progression", "komuro": "Komuro progression vi–IV–V–I", "twoofus": "Just the Two of Us progression", "creep": "Creep style (mediant + borrowed iv)", "sweet": "Sweet Child style (♭VII)", "jude": "Hey Jude coda style (♭VII)", "yesterday": "Yesterday style (secondary dominant)", "something": "Something style (C7, D7)", "hotel": "Hotel California style (Dorian IV, harmonic V)", "blues": "12-bar blues", "tritone": "Ipanema style (tritone sub G♭7)", "neap": "Moonlight style (Neapolitan)", "cliche": "Stairway style (line cliché)", "phryg": "Misirlou style (Phrygian)", "picardy": "Picardy third", "walrus": "I Am the Walrus style (all major)", "truck": "Up a semitone for the last chorus", "giant": "Giant Steps (Coltrane changes)"}};
 const CAT = {
   dia: { c: '#f0dcc0' }, borrow: { c: '#b07cff' }, secdom: { c: '#ff9a3d' }, mediant: { c: '#5fd3ff' },
   dorian: { c: '#5fe08a' }, harmV: { c: '#ffd84a' }, tritone: { c: '#ff6fb5' }, neap: { c: '#ff3b5c' },
@@ -962,6 +962,10 @@ function sound(v, dur) {
 const PRESETS = [
   { id: 'dia', bpm: 92, key: 'C', steps: 'C:dia Am:dia F:dia G:dia' },
   { id: 'iiVI', bpm: 92, key: 'C', steps: 'Dm7:dia G7:dia Cmaj7:dia:4' },
+  { id: 'oudou', bpm: 92, key: 'C', steps: 'Fmaj7:dia G7:dia Em7:dia Am:dia' },
+  { id: 'canon', bpm: 96, key: 'C', steps: 'C:dia G:dia Am:dia Em:dia F:dia C:dia F:dia G:dia' },
+  { id: 'komuro', bpm: 128, key: 'C', steps: 'Am:dia F:dia G:dia C:dia' },
+  { id: 'twoofus', bpm: 96, key: 'Ab', steps: 'Dbmaj7:dia:4 C7:secdom:4 Fm7:dia:4 Ebm7:secdom:2 Ab7:secdom:2' },
   { id: 'creep', bpm: 92, key: 'G', steps: 'G:dia B:mediant C:dia Cm:borrow' },
   { id: 'sweet', bpm: 120, key: 'D', steps: 'D:dia C:borrow G:dia D:dia' },
   { id: 'jude', bpm: 74, key: 'F', steps: 'F:dia Eb:borrow Bb:dia F:dia' },
