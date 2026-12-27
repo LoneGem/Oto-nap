@@ -107,6 +107,10 @@ details { color: var(--muted); }
 details summary { cursor: pointer; color: var(--ink); font-weight: 500; }
 details ul { margin: 8px 0 0; padding-left: 20px; }
 .note { color: var(--warn); margin: 0; }
+.pair { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 12px; border: 1px solid var(--accent); border-radius: 10px; background: var(--surface); }
+.pair label { flex: 1 1 100%; color: var(--ink); }
+.pair input { font: 500 18px/1.2 var(--font-mono); letter-spacing: .12em; text-transform: uppercase; padding: 8px 10px; width: 12em; border-radius: 8px; border: 1px solid var(--line); background: rgba(0,0,0,.35); color: var(--ink); }
+.pair .note { flex: 1 1 100%; min-height: 1.2em; }
 .chpanel { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 12px; display: flex; flex-direction: column; gap: 10px; }
 .chpanel h3 { margin: 0; font-size: 15px; }
 .chrow { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -181,6 +185,13 @@ h1 { font-family: var(--font-mono); font-weight: 500; letter-spacing: .08em; tex
     <button class="btn" id="demoBtn" type="button">Back to sample</button>
     <button class="btn" id="clearBtn" type="button">Clear all</button>
   </div>
+  <form class="pair" id="plugPair" hidden>
+    <label for="plugCode">The <b>pairing code</b> shown in the Oto-map Send window (8 characters)</label>
+    <input id="plugCode" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" placeholder="e.g. WM4D PBAS">
+    <button class="btn primary" type="submit">Connect</button>
+    <button class="btn" type="button" id="plugCancel">Cancel</button>
+    <p class="note" id="plugErr" role="alert"></p>
+  </form>
   <p id="status" role="status"></p>
   <p class="note" id="threeNote" hidden>Could not load the 3D library. Please use the 2D view.</p>
 
@@ -1225,18 +1236,36 @@ function tickLive() {
 /* ---------- plugin receive (Oto-map Send, one per DAW track) ---------- */
 const PLUG_URL = 'http://127.0.0.1:47310/stream';
 let plug = null;
-function startPlug() {
-  if (state.live) stopLive(false);
-  state.tracks = state.tracks.filter(t => !t.demo);
-  computeScales(); renderList(); rebuild3d();
+/* pairing code: kept in this browser only, sent to the plug-in on this computer only */
+const PLUG_BASE = 'http://127.0.0.1:47310';
+const codeKey = 'otomap.plugCode';
+let plugCode = '';
+try { plugCode = localStorage.getItem(codeKey) || ''; } catch (err) {}
+const normCode = c => String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+const pingCode = c => fetch(`${PLUG_BASE}/ping?key=${encodeURIComponent(c)}`, { mode: 'cors', cache: 'no-store' }).then(r => r.status).catch(() => 0);
+function showPair(msg) {
+  $('#plugPair').hidden = false; $('#plugErr').textContent = msg || '';
+  $('#plugCode').value = ''; $('#plugCode').focus();
+  setStatus('Enter the pairing code shown in the plug-in window.');
+}
+async function startPlug() {
+  if (!plugCode) { showPair(''); return; }
+  const st = await pingCode(plugCode);
+  if (st === 403) { plugCode = ''; try { localStorage.removeItem(codeKey); } catch (err) {} showPair('The plug-in pairing code has changed. Please enter the new code.'); return; }
+  if (st === 429) { showPair('Too many wrong codes, so the plug-in has paused connections for a moment. Please wait and try again.'); return; }
+  if (st !== 204) { setStatus('Cannot find Oto-map Send. Check that the plug-in is inserted on a DAW track.'); return; }
+  connectPlug();
+}
+function connectPlug() {
   let es;
-  try { es = new EventSource(PLUG_URL); }
+  try { es = new EventSource(`${PLUG_URL}?key=${encodeURIComponent(plugCode)}`); }
   catch (err) { setStatus('This browser could not receive. Please open the page in Firefox or Chrome.'); return; }
   plug = { es, map: new Map(), ignore: new Set(), peak: 0.05, n: 0 };
   $('#plugBtn').textContent = 'Stop plug-in receive'; $('#plugBtn').classList.add('on');
   setStatus('Connecting to Oto-map Send…');
   es.onopen = () => setStatus('Receiving from Oto-map Send. Press play in your DAW and every track with the plug-in appears in colour.');
-  es.onerror = () => { if (plug) setStatus('Cannot reach Oto-map Send. Check that the plug-in is inserted on a DAW track (it will reconnect automatically).'); };
+  es.onerror = () => {
+    if (plug) pingCode(plugCode).then(st => { if (st === 403 && plug) { stopPlug(true); plugCode = ''; try { localStorage.removeItem(codeKey); } catch (err) {} showPair('The plug-in pairing code has changed. Please enter the new code.'); } }); if (plug) setStatus('Cannot reach Oto-map Send. Check that the plug-in is inserted on a DAW track (it will reconnect automatically).'); };
   es.onmessage = e => { let m; try { m = JSON.parse(e.data); } catch (err) { return; } if (plug && m && Array.isArray(m.tracks)) applyPlug(m); };
 }
 function stopPlug(silent) {
@@ -1300,7 +1329,7 @@ function sendCtl(t, ch) {
   t.panEditAt = performance.now();
   syncPanCtl(t);
   if (t.ctlTimer) { t.ctlDirty = true; return; }
-  const go = () => fetch(`http://127.0.0.1:47310/set?id=${encodeURIComponent(t.pid)}&pan=${(t.ctlPan || 0).toFixed(3)}&gain=${(t.ctlGain || 0).toFixed(1)}`, { mode: 'cors', cache: 'no-store' }).catch(() => {});
+  const go = () => fetch(`${PLUG_BASE}/set?key=${encodeURIComponent(plugCode)}&id=${encodeURIComponent(t.pid)}&pan=${(t.ctlPan || 0).toFixed(3)}&gain=${(t.ctlGain || 0).toFixed(1)}`, { mode: 'cors', cache: 'no-store' }).catch(() => {});
   go();
   t.ctlTimer = setTimeout(function tick() {
     if (t.ctlDirty) { t.ctlDirty = false; go(); t.ctlTimer = setTimeout(tick, 40); }
@@ -1309,6 +1338,14 @@ function sendCtl(t, ch) {
 }
 const sendPan = (t, v) => sendCtl(t, { pan: v });
 $('#plugBtn').addEventListener('click', () => { plug ? stopPlug(false) : startPlug(); });
+$('#plugPair').addEventListener('submit', async e => {
+  e.preventDefault();
+  const c = normCode($('#plugCode').value); if (!c) return;
+  const st = await pingCode(c);
+  if (st === 204) { plugCode = c; try { localStorage.setItem(codeKey, c); } catch (err) {} $('#plugPair').hidden = true; connectPlug(); }
+  else $('#plugErr').textContent = st === 403 ? 'That code is not right. Enter the 8 characters shown in the plug-in window.' : st === 429 ? 'Too many wrong codes, so the plug-in has paused connections for a moment. Please wait and try again.' : 'Cannot find Oto-map Send. Check that the plug-in is inserted on a DAW track.';
+});
+$('#plugCancel').addEventListener('click', () => { $('#plugPair').hidden = true; setStatus(''); });
 const rowTrack = el => { const li = el.closest('.row'); return li && state.tracks.find(x => x.id === +li.dataset.id); };
 $('#rows').addEventListener('input', e => {
   const t = rowTrack(e.target); if (!t || !t.plug) return;

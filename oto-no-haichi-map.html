@@ -107,6 +107,10 @@ details { color: var(--muted); }
 details summary { cursor: pointer; color: var(--ink); font-weight: 500; }
 details ul { margin: 8px 0 0; padding-left: 20px; }
 .note { color: var(--warn); margin: 0; }
+.pair { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 12px; border: 1px solid var(--accent); border-radius: 10px; background: var(--surface); }
+.pair label { flex: 1 1 100%; color: var(--ink); }
+.pair input { font: 500 18px/1.2 var(--font-mono); letter-spacing: .12em; text-transform: uppercase; padding: 8px 10px; width: 12em; border-radius: 8px; border: 1px solid var(--line); background: rgba(0,0,0,.35); color: var(--ink); }
+.pair .note { flex: 1 1 100%; min-height: 1.2em; }
 .chpanel { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 12px; display: flex; flex-direction: column; gap: 10px; }
 .chpanel h3 { margin: 0; font-size: 15px; }
 .chrow { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -181,6 +185,13 @@ h1 { font-family: var(--font-mono); font-weight: 500; letter-spacing: .08em; tex
     <button class="btn" id="demoBtn" type="button">サンプルに戻す</button>
     <button class="btn" id="clearBtn" type="button">すべて消す</button>
   </div>
+  <form class="pair" id="plugPair" hidden>
+    <label for="plugCode">Oto-map Send の画面に出ている<b>接続コード</b>(8文字)</label>
+    <input id="plugCode" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" placeholder="例: WM4D PBAS">
+    <button class="btn primary" type="submit">接続</button>
+    <button class="btn" type="button" id="plugCancel">やめる</button>
+    <p class="note" id="plugErr" role="alert"></p>
+  </form>
   <p id="status" role="status"></p>
   <p class="note" id="threeNote" hidden>3D表示のライブラリを読み込めませんでした。2D表示を使ってください。</p>
 
@@ -1225,18 +1236,36 @@ function tickLive() {
 /* ---------- plugin receive (Oto-map Send, one per DAW track) ---------- */
 const PLUG_URL = 'http://127.0.0.1:47310/stream';
 let plug = null;
-function startPlug() {
-  if (state.live) stopLive(false);
-  state.tracks = state.tracks.filter(t => !t.demo);
-  computeScales(); renderList(); rebuild3d();
+/* pairing code: kept in this browser only, sent to the plug-in on this computer only */
+const PLUG_BASE = 'http://127.0.0.1:47310';
+const codeKey = 'otomap.plugCode';
+let plugCode = '';
+try { plugCode = localStorage.getItem(codeKey) || ''; } catch (err) {}
+const normCode = c => String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+const pingCode = c => fetch(`${PLUG_BASE}/ping?key=${encodeURIComponent(c)}`, { mode: 'cors', cache: 'no-store' }).then(r => r.status).catch(() => 0);
+function showPair(msg) {
+  $('#plugPair').hidden = false; $('#plugErr').textContent = msg || '';
+  $('#plugCode').value = ''; $('#plugCode').focus();
+  setStatus('プラグインの画面に出ている接続コードを入れてください。');
+}
+async function startPlug() {
+  if (!plugCode) { showPair(''); return; }
+  const st = await pingCode(plugCode);
+  if (st === 403) { plugCode = ''; try { localStorage.removeItem(codeKey); } catch (err) {} showPair('プラグインの接続コードが変わりました。新しいコードを入れてください。'); return; }
+  if (st === 429) { showPair('間違いが続いたので、プラグインが一時的に接続を止めています。少し待ってからもう一度試してください。'); return; }
+  if (st !== 204) { setStatus('Oto-map Send が見つかりません。DAW のトラックにプラグインを挿しているか確認してください。'); return; }
+  connectPlug();
+}
+function connectPlug() {
   let es;
-  try { es = new EventSource(PLUG_URL); }
+  try { es = new EventSource(`${PLUG_URL}?key=${encodeURIComponent(plugCode)}`); }
   catch (err) { setStatus('このブラウザでは受信できませんでした。Firefox か Chrome で開いてください。'); return; }
   plug = { es, map: new Map(), ignore: new Set(), peak: 0.05, n: 0 };
   $('#plugBtn').textContent = 'プラグイン受信を止める'; $('#plugBtn').classList.add('on');
   setStatus('Oto-map Send に接続しています…');
   es.onopen = () => setStatus('Oto-map Send から受信中。DAW で再生すると、プラグインを挿したトラックが色付きで表示されます。');
-  es.onerror = () => { if (plug) setStatus('Oto-map Send につながりません。DAW のトラックにプラグインを挿しているか確認してください(自動で再接続します)。'); };
+  es.onerror = () => {
+    if (plug) pingCode(plugCode).then(st => { if (st === 403 && plug) { stopPlug(true); plugCode = ''; try { localStorage.removeItem(codeKey); } catch (err) {} showPair('プラグインの接続コードが変わりました。新しいコードを入れてください。'); } }); if (plug) setStatus('Oto-map Send につながりません。DAW のトラックにプラグインを挿しているか確認してください(自動で再接続します)。'); };
   es.onmessage = e => { let m; try { m = JSON.parse(e.data); } catch (err) { return; } if (plug && m && Array.isArray(m.tracks)) applyPlug(m); };
 }
 function stopPlug(silent) {
@@ -1300,7 +1329,7 @@ function sendCtl(t, ch) {
   t.panEditAt = performance.now();
   syncPanCtl(t);
   if (t.ctlTimer) { t.ctlDirty = true; return; }
-  const go = () => fetch(`http://127.0.0.1:47310/set?id=${encodeURIComponent(t.pid)}&pan=${(t.ctlPan || 0).toFixed(3)}&gain=${(t.ctlGain || 0).toFixed(1)}`, { mode: 'cors', cache: 'no-store' }).catch(() => {});
+  const go = () => fetch(`${PLUG_BASE}/set?key=${encodeURIComponent(plugCode)}&id=${encodeURIComponent(t.pid)}&pan=${(t.ctlPan || 0).toFixed(3)}&gain=${(t.ctlGain || 0).toFixed(1)}`, { mode: 'cors', cache: 'no-store' }).catch(() => {});
   go();
   t.ctlTimer = setTimeout(function tick() {
     if (t.ctlDirty) { t.ctlDirty = false; go(); t.ctlTimer = setTimeout(tick, 40); }
@@ -1309,6 +1338,14 @@ function sendCtl(t, ch) {
 }
 const sendPan = (t, v) => sendCtl(t, { pan: v });
 $('#plugBtn').addEventListener('click', () => { plug ? stopPlug(false) : startPlug(); });
+$('#plugPair').addEventListener('submit', async e => {
+  e.preventDefault();
+  const c = normCode($('#plugCode').value); if (!c) return;
+  const st = await pingCode(c);
+  if (st === 204) { plugCode = c; try { localStorage.setItem(codeKey, c); } catch (err) {} $('#plugPair').hidden = true; connectPlug(); }
+  else $('#plugErr').textContent = st === 403 ? 'コードが違います。プラグインの画面に出ている8文字を入れてください。' : st === 429 ? '間違いが続いたので、プラグインが一時的に接続を止めています。少し待ってからもう一度試してください。' : 'Oto-map Send が見つかりません。DAW のトラックにプラグインを挿しているか確認してください。';
+});
+$('#plugCancel').addEventListener('click', () => { $('#plugPair').hidden = true; setStatus(''); });
 const rowTrack = el => { const li = el.closest('.row'); return li && state.tracks.find(x => x.id === +li.dataset.id); };
 $('#rows').addEventListener('input', e => {
   const t = rowTrack(e.target); if (!t || !t.plug) return;
