@@ -1257,6 +1257,9 @@ async function startPlug() {
   connectPlug();
 }
 function connectPlug() {
+  if (state.live) stopLive(false);
+  state.tracks = state.tracks.filter(t => !t.demo);
+  computeScales(); renderList(); rebuild3d();
   let es;
   try { es = new EventSource(`${PLUG_URL}?key=${encodeURIComponent(plugCode)}`); }
   catch (err) { setStatus('このブラウザでは受信できませんでした。Firefox か Chrome で開いてください。'); return; }
