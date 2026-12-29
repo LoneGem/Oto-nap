@@ -162,6 +162,10 @@ details ul { margin: 8px 0 0; padding-left: 20px; }
 h1 { font-family: var(--font-mono); font-weight: 500; letter-spacing: .08em; text-shadow: 0 0 18px rgba(255,138,61,.35); }
 .seg button[aria-pressed="true"] { background: var(--accent); color: #1a0d05; }
 
+.mcubar { padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.mcubar select { max-width: 14em; }
+.mcuinfo { color: var(--muted); font: 12px/1.4 var(--font-mono); flex: 1 1 100%; }
+.panctl select.mcuStrip { flex: 1; max-width: 16em; }
 .splitchk { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); cursor: pointer; }
 </style>
 </head>
@@ -191,6 +195,14 @@ h1 { font-family: var(--font-mono); font-weight: 500; letter-spacing: .08em; tex
     <select id="deviceSel" aria-label="入力デバイス" hidden></select>
     <button class="btn" id="demoBtn" type="button">サンプルに戻す</button>
     <button class="btn" id="clearBtn" type="button">すべて消す</button>
+  </div>
+  <div class="bar mcubar" id="mcuBar" hidden>
+    <label class="splitchk"><input type="checkbox" id="mcuOn"> DPのフェーダーを動かす</label>
+    <select id="mcuOut" aria-label="DPへ送るMIDIポート" hidden></select>
+    <select id="mcuIn" aria-label="DPから受け取るMIDIポート" hidden></select>
+    <button class="btn" id="mcuPrev" type="button" aria-label="前の8トラック" hidden>◀</button>
+    <button class="btn" id="mcuNext" type="button" aria-label="次の8トラック" hidden>▶</button>
+    <span class="mcuinfo" id="mcuInfo"></span>
   </div>
   <form class="pair" id="plugPair" hidden>
     <label for="plugCode">Oto-map Send の画面に出ている<b>接続コード</b>(8文字)</label>
@@ -491,6 +503,7 @@ function renderList() {
         <div><dt>レベル</dt><dd data-k="db"></dd></div>
       </dl>
       <button class="x" type="button" aria-label="${esc(t.name)}を外す">×</button>
+      ${t.plug && mcu.on ? `<label class="panctl">DP<select class="mcuStrip">${mcuOptions(t)}</select></label>` : ''}
       ${t.plug ? `<label class="panctl">パン<input type="range" class="pan" min="-100" max="100" step="1" value="${Math.round((t.ctlPan || 0) * 100)}"><output>${panText(t.ctlPan || 0)}</output></label>
       <label class="panctl gainctl">音量<input type="range" class="gain" min="-24" max="12" step="0.1" value="${(t.ctlGain || 0).toFixed(1)}"><output>${gainText(t.ctlGain || 0)}</output></label>` : ''}
     </li>`).join('');
@@ -1309,6 +1322,7 @@ function connectPlug() {
   if (state.live) stopLive(false);
   state.tracks = state.tracks.filter(t => !t.demo);
   computeScales(); renderList(); rebuild3d();
+  $('#mcuBar').hidden = false;
   let es;
   try { es = new EventSource(`${PLUG_URL}?key=${encodeURIComponent(plugCode)}`); }
   catch (err) { setStatus('このブラウザでは受信できませんでした。Firefox か Chrome で開いてください。'); return; }
@@ -1326,6 +1340,7 @@ function stopPlug(silent) {
   state.tracks = state.tracks.filter(t => !t.plug);
   $('#plugBtn').textContent = 'プラグイン受信'; $('#plugBtn').classList.remove('on');
   computeScales(); renderList(); rebuild3d();
+  mcuStop(); $('#mcuBar').hidden = true;
   if (!silent) setStatus('プラグイン受信を止めました。');
   dirty = true;
 }
@@ -1345,7 +1360,7 @@ function applyPlug(msg) {
     if (t.name !== name) { t.name = name; structural = true; }
     if (!t.userGroup && t.group !== grp) { t.group = grp; structural = true; }
     for (const k of ['pan', 'corr', 'width', 'db', 'msL', 'msR']) if (typeof d[k] === 'number' && isFinite(d[k])) t[k] = d[k];
-    if (d.ctl && performance.now() - (t.panEditAt || 0) > 600) {
+    if (d.ctl && !mcu.on && performance.now() - (t.panEditAt || 0) > 600) {
       if (typeof d.ctl.pan === 'number') t.ctlPan = d.ctl.pan;
       if (typeof d.ctl.gain === 'number') t.ctlGain = d.ctl.gain;
       syncPanCtl(t);
@@ -1372,10 +1387,11 @@ function syncPanCtl(t) {
   if (o) o.textContent = panText(t.ctlPan || 0);
   const gr = li.querySelector('input.gain'), go = li.querySelector('.gainctl output');
   if (gr && document.activeElement !== gr) gr.value = (t.ctlGain || 0).toFixed(1);
-  if (go) go.textContent = gainText(t.ctlGain || 0);
+  if (go) go.textContent = mcu.on ? 'フェーダー ' + Math.round(((t.ctlGain || 0) + 24) / 36 * 100) + '%' : gainText(t.ctlGain || 0);
 }
 /* send a pan change to the plugin on that DAW track (throttled per track) */
 function sendCtl(t, ch) {
+  if (mcu.on && t.plug) { mcuCtl(t, ch); return; }
   if (ch.pan !== undefined) t.ctlPan = clamp(ch.pan, -1, 1);
   if (ch.gain !== undefined) t.ctlGain = clamp(ch.gain, -24, 12);
   t.panEditAt = performance.now();
@@ -1402,6 +1418,130 @@ $('#plugPair').addEventListener('submit', async e => {
 $('#clashOn').addEventListener('change', e => { clashOn = e.target.checked; computeClashes(); });
 $('#plugCancel').addEventListener('click', () => { $('#plugPair').hidden = true; setStatus(''); });
 const rowTrack = el => { const li = el.closest('.row'); return li && state.tracks.find(x => x.id === +li.dataset.id); };
+
+/* ---------- DP mixer via Mackie Control over Web MIDI ----------
+   Faders: pitch bend per channel (absolute). Pan: V-Pot CC 0x10+n (relative ticks).
+   Feedback from DP: fader pitch bend, V-Pot ring CC 0x30+n, track names on the LCD (SysEx 0x12).
+   Two IAC ports are used (page -> DP and DP -> page) so DP never hears its own output. */
+const mcu = { on: false, acc: null, out: null, inp: null, lcd: Array(112).fill(' '), names: Array(8).fill(''), fader: Array(8).fill(-1), ring: Array(8).fill(-1), map: {} };
+try { mcu.map = JSON.parse(localStorage.getItem('otomap.mcuMap') || '{}'); } catch (err) {}
+const MCU_SERIAL = [0x4f, 0x54, 0x4f, 0x4d, 0x41, 0x50, 0x31];
+const mcuKey = t => String(t.name).toLowerCase();
+const mcuNorm = s => String(s).toLowerCase().replace(/[^a-z0-9\u3040-\u30ff\u4e00-\u9fff]/g, '');
+function mcuSend(bytes) { if (mcu.out) try { mcu.out.send(bytes); } catch (err) {} }
+function mcuStripOf(t) {
+  const m = mcu.map[mcuKey(t)];
+  if (typeof m === 'number' && m >= 0) return m;
+  const n = mcuNorm(t.name); if (!n) return -1;
+  for (let i = 0; i < 8; i++) { const s = mcuNorm(mcu.names[i]); if (s && (n === s || n.startsWith(s) || s.startsWith(n.slice(0, 6)))) return i; }
+  return -1;
+}
+function mcuOptions(t) {
+  const cur = mcu.map[mcuKey(t)];
+  let h = `<option value="-1"${typeof cur === 'number' ? '' : ' selected'}>自動${mcuStripOf(t) >= 0 ? ' (' + (mcuStripOf(t) + 1) + ')' : ''}</option>`;
+  for (let i = 0; i < 8; i++) h += `<option value="${i}"${cur === i ? ' selected' : ''}>${i + 1}  ${esc(mcu.names[i] || '（名前なし）')}</option>`;
+  return h;
+}
+function mcuInfo() {
+  $('#mcuInfo').textContent = mcu.on ? 'DP の表示中: ' + mcu.names.map((n, i) => (i + 1) + ' ' + (n || '-')).join('  ') : '';
+}
+function mcuIn(ev) {
+  const d = ev.data; if (!d || !d.length) return;
+  if (d[0] === 0xF0) {
+    if (d[1] !== 0 || d[2] !== 0 || d[3] !== 0x66) return;
+    const cmd = d[5];
+    if (cmd === 0x00) mcuSend([0xF0, 0, 0, 0x66, 0x14, 0x01, ...MCU_SERIAL, 1, 2, 3, 4, 0xF7]);      /* device query -> host connection query */
+    else if (cmd === 0x02) mcuSend([0xF0, 0, 0, 0x66, 0x14, 0x03, ...MCU_SERIAL, 0xF7]);             /* host reply -> connection confirmed */
+    else if (cmd === 0x12) {                                                                           /* LCD text */
+      let o = d[6];
+      for (let i = 7; i < d.length - 1 && o < 112; i++, o++) mcu.lcd[o] = String.fromCharCode(d[i]);
+      const names = Array.from({ length: 8 }, (_, s) => mcu.lcd.slice(s * 7, s * 7 + 7).join('').trim());
+      if (names.join('|') !== mcu.names.join('|')) { mcu.names = names; clearTimeout(mcu.nt); mcu.nt = setTimeout(() => { renderList(); mcuInfo(); }, 150); }
+    }
+    return;
+  }
+  const st = d[0] & 0xF0, ch = d[0] & 0x0F;
+  if (st === 0xE0 && ch < 8 && d.length > 2) { mcu.fader[ch] = d[1] | (d[2] << 7); mcuFeedback(ch); }
+  else if (st === 0xB0 && d[1] >= 0x30 && d[1] < 0x38) { mcu.ring[d[1] - 0x30] = d[2]; mcuFeedback(d[1] - 0x30); }
+}
+function mcuFeedback(s) {
+  for (const t of state.tracks) {
+    if (!t.plug || mcuStripOf(t) !== s || performance.now() - (t.panEditAt || 0) < 600) continue;
+    if (mcu.fader[s] >= 0) t.ctlGain = -24 + 36 * mcu.fader[s] / 16383;
+    const r = mcu.ring[s], pos = r & 0x0F;
+    if (r >= 0 && pos) { const p = clamp((pos - 6) / 5, -1, 1); if (t.mcuPan === undefined || Math.abs(p - t.mcuPan) > 0.15) { t.ctlPan = p; t.mcuPan = p; } }
+    syncPanCtl(t);
+  }
+}
+function mcuCtl(t, ch) {
+  const s = mcuStripOf(t);
+  if (s < 0) { setStatus(`「${t.name}」が DP のどのチャンネルか分かりません。トラックの「DP」欄で選ぶか、◀ ▶ で表示する8トラックを切り替えてください。`); return; }
+  if (ch.pan !== undefined) {
+    const target = clamp(ch.pan, -1, 1);
+    if (t.mcuPan === undefined) t.mcuPan = t.ctlPan || 0;
+    let ticks = Math.round((target - t.mcuPan) * 64);
+    while (ticks !== 0) { const k = Math.max(-63, Math.min(63, ticks)); mcuSend([0xB0, 0x10 + s, k < 0 ? 0x40 | -k : k]); ticks -= k; t.mcuPan += k / 64; }
+    t.ctlPan = target;
+  }
+  if (ch.gain !== undefined) {
+    t.ctlGain = clamp(ch.gain, -24, 12);
+    const v = Math.round((t.ctlGain + 24) / 36 * 16383);
+    if (!t.mcuTouch) { mcuSend([0x90, 0x68 + s, 127]); t.mcuTouch = true; }
+    mcuSend([0xE0 + s, v & 0x7F, v >> 7]); mcu.fader[s] = v;
+    clearTimeout(t.mcuTouchT); t.mcuTouchT = setTimeout(() => { mcuSend([0x90, 0x68 + s, 0]); t.mcuTouch = false; }, 400);
+  }
+  t.panEditAt = performance.now(); syncPanCtl(t);
+}
+function mcuFillPorts() {
+  const fill = (sel, list, want) => {
+    const prev = sel.value; sel.innerHTML = list.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
+    const pick = list.find(p => p.id === prev) || list.find(p => want.test(p.name)) || list[0];
+    if (pick) sel.value = pick.id; sel.hidden = false;
+  };
+  const outs = [...mcu.acc.outputs.values()], ins = [...mcu.acc.inputs.values()];
+  fill($('#mcuOut'), outs, /to dp|bus 1|iac/i); fill($('#mcuIn'), ins, /from dp|to oto|bus 2/i);
+  return outs.length && ins.length;
+}
+function mcuBind() {
+  if (mcu.inp) mcu.inp.onmidimessage = null;
+  mcu.out = mcu.acc.outputs.get($('#mcuOut').value) || null;
+  mcu.inp = mcu.acc.inputs.get($('#mcuIn').value) || null;
+  if (mcu.inp) mcu.inp.onmidimessage = mcuIn;
+}
+async function mcuStart() {
+  if (!navigator.requestMIDIAccess) { setStatus('このブラウザは MIDI に対応していません。Firefox、Chrome、Edge のどれかで開いてください。'); return false; }
+  try { mcu.acc = mcu.acc || await navigator.requestMIDIAccess({ sysex: true }); } catch (err) { setStatus('MIDI の使用が許可されませんでした。アドレスバーの左のマークから許可して、もう一度オンにしてください。'); return false; }
+  if (!mcuFillPorts()) { setStatus('MIDI ポートが見つかりません。「Audio MIDI 設定」の IAC Driver で「装置はオンライン」にチェックを入れ、ポートを2つ作ってください。'); return false; }
+  mcuBind(); mcu.on = true;
+  for (const t of state.tracks) if (t.plug) t.mcuPan = undefined;
+  $('#mcuPrev').hidden = $('#mcuNext').hidden = false;
+  mcu.acc.onstatechange = () => { if (mcu.on) { mcuFillPorts(); mcuBind(); } };
+  renderList(); mcuInfo(); setStatus('DP のミキサーを動かしています。DP 側は「Setup → Control Surface Setup」で Mackie Control を選び、入力と出力にこの2つのポートを指定してください。');
+  return true;
+}
+function mcuStop() {
+  if (!mcu.on) return;
+  mcu.on = false; if (mcu.inp) mcu.inp.onmidimessage = null; mcu.out = mcu.inp = null;
+  $('#mcuOn').checked = false;
+  ['#mcuOut', '#mcuIn', '#mcuPrev', '#mcuNext'].forEach(q => { $(q).hidden = true; });
+  renderList(); mcuInfo();
+}
+$('#mcuOn').addEventListener('change', async e => {
+  if (e.target.checked) { if (!(await mcuStart())) e.target.checked = false; }
+  else { mcuStop(); setStatus('プラグインのつまみを動かすモードに戻しました。'); }
+});
+$('#mcuOut').addEventListener('change', mcuBind);
+$('#mcuIn').addEventListener('change', mcuBind);
+const mcuButton = n => { mcuSend([0x90, n, 127]); setTimeout(() => mcuSend([0x90, n, 0]), 60); };
+$('#mcuPrev').addEventListener('click', () => mcuButton(0x2E));
+$('#mcuNext').addEventListener('click', () => mcuButton(0x2F));
+$('#rows').addEventListener('change', e => {
+  if (!e.target.classList.contains('mcuStrip')) return;
+  const t = rowTrack(e.target); if (!t) return;
+  const v = +e.target.value; if (v < 0) delete mcu.map[mcuKey(t)]; else mcu.map[mcuKey(t)] = v;
+  try { localStorage.setItem('otomap.mcuMap', JSON.stringify(mcu.map)); } catch (err) {}
+  t.mcuPan = undefined; mcuFeedback(mcuStripOf(t));
+});
 $('#rows').addEventListener('input', e => {
   const t = rowTrack(e.target); if (!t || !t.plug) return;
   if (e.target.classList.contains('pan')) sendCtl(t, { pan: e.target.value / 100 });
