@@ -1341,6 +1341,8 @@ function sendCtl(t, ch) {
 }
 const sendPan = (t, v) => sendCtl(t, { pan: v });
 $('#plugBtn').addEventListener('click', () => { plug ? stopPlug(false) : startPlug(); });
+// A pasted (or fully typed) 8-character code connects without pressing the button
+$('#plugCode').addEventListener('input', e => { if (normCode(e.target.value).length === 8) $('#plugPair').requestSubmit(); });
 $('#plugPair').addEventListener('submit', async e => {
   e.preventDefault();
   const c = normCode($('#plugCode').value); if (!c) return;
