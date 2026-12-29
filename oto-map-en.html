@@ -58,6 +58,13 @@ select { font: inherit; padding: 7px 10px; border-radius: 8px; border: 1px solid
 .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
 .panel header { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 6px; flex-wrap: wrap; }
 .cap { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
+.clash { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 12px 0; }
+.clashHead { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.clashHead label { font-size: 13px; display: flex; gap: 6px; align-items: center; min-height: 44px; cursor: pointer; }
+.clash ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; font-size: 13px; }
+.clash li { font-family: var(--font-mono); }
+.clash li b { font-family: inherit; color: #f5c518; font-weight: 600; }
+.clash li.more { color: var(--muted); font-family: inherit; }
 #stage3d { height: clamp(340px, 62vh, 560px); position: relative; }
 #stage3d canvas { width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
 .grid2 { display: grid; grid-template-columns: 1.15fr 1fr; gap: 16px; }
@@ -247,6 +254,11 @@ h1 { font-family: var(--font-mono); font-weight: 500; letter-spacing: .08em; tex
   </div>
 
   <dl class="sum" id="sum"></dl>
+  <section class="clash" aria-label="Overlaps">
+    <div class="clashHead"><h2>Overlaps</h2><label><input type="checkbox" id="clashOn" checked> Glow</label></div>
+    <p class="cap">Places where two tracks play in the same frequency band, at the same spot left to right and at a similar level. They glow yellow in the 3D view. Stacking sounds on purpose is a normal part of production, so this is not a warning: use it as a clue when an instrument is hard to hear.</p>
+    <ul id="clashList"></ul>
+  </section>
   <div class="legend" id="legend" role="group" aria-label="Filter by instrument family"></div>
   <ul id="rows"></ul>
 
@@ -506,6 +518,39 @@ function renderSummary() {
     <div><dt>Phase warning</dt><dd title="${esc(bad.map(t => t.name).join(', '))}">${bad.length} tracks</dd></div>`;
 }
 
+/* ---------- overlaps: two tracks in the same band, same spot, similar level ---------- */
+let clashOn = true, clashSig = '#', clashTick = 0;
+state.clash = new Map(); state.clashPairs = [];
+function computeClashes() {
+  const vis = state.tracks.filter(t => t.on && t.bands);
+  const floor = state.zTop - state.zRange * 0.55;
+  const map = new Map(), pairs = [];
+  if (clashOn) for (let i = 0; i < vis.length; i++) for (let j = i + 1; j < vis.length; j++) {
+    const A = vis[i], B = vis[j]; let run = null;
+    for (let b = 0; b <= BANDS; b++) {
+      const a = A.bands[b], c = B.bands[b];
+      const hit = b < BANDS && a.db > floor && c.db > floor && Math.abs(a.db - c.db) <= 8 && Math.abs(a.pan - c.pan) <= 0.3;
+      if (!hit) { if (run) { pairs.push(run); run = null; } continue; }
+      for (const t of [A, B]) { if (!map.has(t.id)) map.set(t.id, new Set()); map.get(t.id).add(b); }
+      const lvl = Math.min(a.db, c.db), pan = (a.pan + c.pan) / 2;
+      if (run) { run.hi = b; run.n++; run.pan += pan; run.lvl = Math.max(run.lvl, lvl); }
+      else run = { a: A, b: B, lo: b, hi: b, n: 1, pan, lvl };
+    }
+  }
+  pairs.sort((p, q) => q.n - p.n || q.lvl - p.lvl);
+  state.clash = map; state.clashPairs = pairs;
+  const sig = (clashOn ? '1' : '0') + pairs.map(p => p.a.id + ':' + p.b.id + ':' + p.lo + '-' + p.hi).join(',');
+  if (sig !== clashSig) { clashSig = sig; for (const e of entries) updateEntry(e); renderClash(); dirty = true; }
+}
+const hzText = f => f >= 1000 ? (f / 1000).toFixed(f >= 10000 ? 0 : 1) + 'kHz' : Math.round(f) + 'Hz';
+function renderClash() {
+  const ps = state.clashPairs;
+  $('#clashList').innerHTML = !clashOn ? '<li class="more">Turned off</li>'
+    : ps.length ? ps.slice(0, 6).map(p => `<li><b>${esc(p.a.name)} × ${esc(p.b.name)}</b>  ${hzText(bandEdges[p.lo])}–${hzText(bandEdges[p.hi + 1])} · ${panText(p.pan / p.n)}</li>`).join('')
+      + (ps.length > 6 ? `<li class="more">${ps.length - 6} more</li>` : '')
+    : '<li class="more">No strong overlaps right now</li>';
+}
+
 /* ---------- 2D drawing ---------- */
 function themeColors() {
   const cs = getComputedStyle(document.documentElement);
@@ -719,6 +764,7 @@ function rebuild3d() {
     const c = G.dataGroup.children.pop();
     c.traverse(o => { if (o.geometry && o.geometry !== G.sphereGeo) o.geometry.dispose(); if (o.material) o.material.dispose(); });
   }
+  for (const e of entries) { e.warn.dispose(); e.glow.dispose(); }
   entries.length = 0;
   for (const t of state.tracks) {
     if (!t.bands) continue;
@@ -735,9 +781,10 @@ function rebuild3d() {
     const wmat = new THREE.LineBasicMaterial({ color: col, transparent: true, opacity: 0.7 });
     grp.add(new THREE.LineSegments(wgeo, wmat));
     const warn = new THREE.MeshBasicMaterial({ color: 0xff3b3b, transparent: true, opacity: 0.95 });
+    const glow = new THREE.MeshBasicMaterial({ color: 0xffe14d, transparent: true, opacity: 0.95 });
     const spheres = [];
     for (let b = 0; b < BANDS; b++) { const s = new THREE.Mesh(G.sphereGeo, mat); grp.add(s); spheres.push(s); }
-    const e = { id: t.id, t, grp, geo, wgeo, wmat, warn, spheres, mat, lmat };
+    const e = { id: t.id, t, grp, geo, wgeo, wmat, warn, glow, spheres, mat, lmat };
     entries.push(e); G.dataGroup.add(grp); updateEntry(e);
   }
   applyVis3d();
@@ -758,7 +805,9 @@ function updateEntry(e) {
     const wp = e.wgeo.attributes.position.array, o = b * 6;
     wp[o] = clamp(x - half, -1.2, 1.2); wp[o + 1] = y; wp[o + 2] = z;
     wp[o + 3] = clamp(x + half, -1.2, 1.2); wp[o + 4] = y; wp[o + 5] = z;
-    s.material = s.visible && c < -0.05 ? e.warn : e.mat;
+    const lit = clashOn && s.visible && state.clash.has(e.t.id) && state.clash.get(e.t.id).has(b);
+    s.material = s.visible && c < -0.05 ? e.warn : lit ? e.glow : e.mat;
+    if (lit) s.scale.multiplyScalar(1.6);
   }
   e.wgeo.attributes.position.needsUpdate = true;
   /* bands outside a live region: fold the connecting line onto the nearest band inside it */
@@ -802,12 +851,12 @@ function applyVis3d() {
     G.dataGroup.visible = !wf; G.panGroup.visible = !wf; G.wfGroup.visible = wf;
     $('#cap3d').textContent = wf
       ? 'Across = frequency (lows on the left), up = level, depth = time (newest in front). The input is mono, so left/right position cannot be shown.'
-      : 'Across = left/right position, up = frequency (lows at the bottom), depth = loudness (closer is louder). Each track is drawn as 24 frequency-band points. The horizontal line through a point shows how wide that band is (its Side): the longer, the wider. Red points are out of phase between left and right and may thin out or vanish in mono.';
+      : 'Across = left/right position, up = frequency (lows at the bottom), depth = loudness (closer is louder). Each track is drawn as 24 frequency-band points. The horizontal line through a point shows how wide that band is (its Side): the longer, the wider. Red points are out of phase between left and right and may thin out or vanish in mono. Yellow glowing points are bands that sit in the same place as another track.';
   }
   for (const e of entries) {
     e.grp.visible = e.t.on;
     const a = state.hover < 0 || state.hover === e.id;
-    e.mat.opacity = a ? 0.95 : 0.1; e.lmat.opacity = a ? 0.4 : 0.05; e.wmat.opacity = a ? 0.7 : 0.06; e.warn.opacity = a ? 0.95 : 0.15;
+    e.mat.opacity = a ? 0.95 : 0.1; e.lmat.opacity = a ? 0.4 : 0.05; e.wmat.opacity = a ? 0.7 : 0.06; e.warn.opacity = a ? 0.95 : 0.15; e.glow.opacity = a ? 0.95 : 0.15;
   }
   dirty = true;
 }
@@ -1350,6 +1399,7 @@ $('#plugPair').addEventListener('submit', async e => {
   if (st === 204) { plugCode = c; try { localStorage.setItem(codeKey, c); } catch (err) {} $('#plugPair').hidden = true; connectPlug(); }
   else $('#plugErr').textContent = st === 403 ? 'That code is not right. Enter the 8 characters shown in the plug-in window.' : st === 429 ? 'Too many wrong codes, so the plug-in has paused connections for a moment. Please wait and try again.' : 'Cannot find Oto-map Send. Check that the plug-in is inserted on a DAW track.';
 });
+$('#clashOn').addEventListener('change', e => { clashOn = e.target.checked; computeClashes(); });
 $('#plugCancel').addEventListener('click', () => { $('#plugPair').hidden = true; setStatus(''); });
 const rowTrack = el => { const li = el.closest('.row'); return li && state.tracks.find(x => x.id === +li.dataset.id); };
 $('#rows').addEventListener('input', e => {
@@ -1450,6 +1500,7 @@ window.addEventListener('resize', () => { dirty = true; });
 
 function frame() {
   tickLive();
+  if ((clashTick++ % 15) === 0) computeClashes();
   if (state.view === '3d') { if (G && (dirty || (!reduceMotion && !G.touched))) { render3d(); dirty = false; } }
   else if (state.view === 'sand') drawSand();
   else if (dirty) { drawStage(); drawMS(); dirty = false; }
