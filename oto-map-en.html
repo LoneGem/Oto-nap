@@ -539,10 +539,10 @@ function computeClashes() {
   const floor = state.zTop - state.zRange * 0.55;
   const map = new Map(), pairs = [];
   if (clashOn) for (let i = 0; i < vis.length; i++) for (let j = i + 1; j < vis.length; j++) {
-    const A = vis[i], B = vis[j]; let run = null;
+    const A = vis[i], B = vis[j], sa = dpShift(A), sb = dpShift(B); let run = null;
     for (let b = 0; b <= BANDS; b++) {
       const a = A.bands[b], c = B.bands[b];
-      const hit = b < BANDS && a.db > floor && c.db > floor && Math.abs(a.db - c.db) <= 8 && Math.abs(a.pan - c.pan) <= 0.3;
+      const hit = b < BANDS && a.db + sa.db > floor && c.db + sb.db > floor && Math.abs(a.db + sa.db - c.db - sb.db) <= 8 && Math.abs(a.pan + sa.pan - c.pan - sb.pan) <= 0.3;
       if (!hit) { if (run) { pairs.push(run); run = null; } continue; }
       for (const t of [A, B]) { if (!map.has(t.id)) map.set(t.id, new Set()); map.get(t.id).add(b); }
       const lvl = Math.min(a.db, c.db), pan = (a.pan + c.pan) / 2;
@@ -606,7 +606,7 @@ function drawStage() {
   stageHits = [];
   if (!state.tracks.length) { g.fillStyle = T.muted; g.font = '14px sans-serif'; g.fillText('Load files or start live input', w / 2, h / 2); return; }
   const items = vis.map(t => ({
-    t, x: m.l + (t.pan + 1) / 2 * pw, y: m.t + clamp((top - t.db) / RANGE, 0, 1) * ph,
+    t, x: m.l + (clamp(t.pan + dpShift(t).pan, -1, 1) + 1) / 2 * pw, y: m.t + clamp((top - t.db - dpShift(t).db) / RANGE, 0, 1) * ph,
     a: state.hover < 0 || state.hover === t.id ? 1 : 0.15
   }));
   g.save(); g.beginPath(); g.rect(m.l, m.t - 8, pw, ph + 16); g.clip();
@@ -803,11 +803,11 @@ function rebuild3d() {
   applyVis3d();
 }
 function updateEntry(e) {
-  const pos = e.geo.attributes.position.array;
+  const pos = e.geo.attributes.position.array, sh = dpShift(e.t);
   for (let b = 0; b < BANDS; b++) {
     const band = e.t.bands[b];
-    const zn = clamp((band.db - (state.zTop - state.zRange)) / state.zRange, 0, 1);
-    const x = band.pan, y = yOfFreq(bandCenter(b)), z = zn * 2 - 1;
+    const zn = clamp((band.db + sh.db - (state.zTop - state.zRange)) / state.zRange, 0, 1);
+    const x = clamp(band.pan + sh.pan, -1, 1), y = yOfFreq(bandCenter(b)), z = zn * 2 - 1;
     pos[b * 3] = x; pos[b * 3 + 1] = y; pos[b * 3 + 2] = z;
     const s = e.spheres[b];
     s.position.set(x, y, z);
@@ -1434,6 +1434,12 @@ const mcu = { on: false, acc: null, out: null, inp: null, lcd: Array(112).fill('
 try { mcu.map = JSON.parse(localStorage.getItem('otomap.mcuMap') || '{}'); } catch (err) {}
 try { const n = JSON.parse(localStorage.getItem('otomap.mcuNames') || 'null'); if (Array.isArray(n) && n.length === 8) mcu.names = n.map(String); } catch (err) {}
 const MCU_SERIAL = [0x4f, 0x54, 0x4f, 0x4d, 0x41, 0x50, 0x31];
+/* In DP mode the plug-in is an insert before DP's own pan and fader, so its analysis never changes when they move.
+   Draw the track where DP's pan and fader put it: shift the measured pan and level by the DP settings. */
+function dpShift(t) {
+  if (!mcu.on || !t.plug || mcuStripOf(t) < 0) return { pan: 0, db: 0 };
+  return { pan: t.ctlPan || 0, db: t.ctlGain || 0 };
+}
 /* DP shows pan as <64 … 0 … 64> */
 const dpPanText = p => { const v = Math.round(clamp(p, -1, 1) * 64); return v === 0 ? '0' : v < 0 ? '<' + -v : v + '>'; };
 const mcuKey = t => String(t.name).toLowerCase();
@@ -1482,6 +1488,7 @@ function mcuFeedback(s) {
     const r = mcu.ring[s], pos = r & 0x0F;
     if (r >= 0 && pos) { const p = clamp((pos - 6) / 5, -1, 1); if (t.mcuPan === undefined || Math.abs(p - t.mcuPan) > 0.15) { t.ctlPan = p; t.mcuPan = p; } }
     syncPanCtl(t);
+    const en = entries.find(x => x.t === t); if (en) updateEntry(en); dirty = true;
   }
 }
 function mcuCtl(t, ch) {
@@ -1502,6 +1509,7 @@ function mcuCtl(t, ch) {
     clearTimeout(t.mcuTouchT); t.mcuTouchT = setTimeout(() => { mcuSend([0x90, 0x68 + s, 0]); t.mcuTouch = false; }, 400);
   }
   t.panEditAt = performance.now(); syncPanCtl(t);
+  const en = entries.find(x => x.t === t); if (en) updateEntry(en); dirty = true;
 }
 function mcuFillPorts() {
   const fill = (sel, list, want) => {
