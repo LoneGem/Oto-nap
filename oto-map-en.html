@@ -908,9 +908,12 @@ function sandTarget() {
   const doms = vis.map(t => {
     let bi = 0, bd = -Infinity;
     for (let b = 0; b < BANDS; b++) { const c = bandCenter(b); if (c < 60 || c > 4000) continue; if (t.bands[b].db > bd) { bd = t.bands[b].db; bi = b; } }
-    return { f: bandCenter(bi), e: clamp((t.db + 50) / 40, 0.25, 1), id: t.id, name: t.name };
+    return { f: bandCenter(bi), e: t.db < -60 ? 0 : clamp((t.db + 50) / 40, 0.25, 1), id: t.id, name: t.name };
   });
-  return doms.find(d => d.id === state.hover) || doms[Math.floor(performance.now() / 3500) % doms.length];
+  /* silent tracks (DAW stopped, gaps) do not shake the plate; when everything is silent the sand stays where it is */
+  const sounding = doms.filter(d => d.e > 0);
+  if (!sounding.length) return { f: Math.pow(2, sand.lf), e: 0, name: '', silent: true };
+  return sounding.find(d => d.id === state.hover) || sounding[Math.floor(performance.now() / 3500) % sounding.length];
 }
 function drawSand() {
   if (chord.active && chord.cur) { drawChordSand(); return; }
@@ -921,7 +924,7 @@ function drawSand() {
   const pos = clamp((sand.lf - lo) / (hi - lo), 0, 1) * (MODES.length - 1);
   const i = Math.min(MODES.length - 2, Math.floor(pos)), t = pos - i;
   const [n1, m1] = MODES[i], [n2, m2] = MODES[i + 1];
-  const P = Math.PI, step = (0.004 + 0.05 * sand.e) * (reduceMotion ? 0.3 : 1);
+  const P = Math.PI, step = sand.e < 0.02 ? 0 : (0.004 + 0.05 * sand.e) * (reduceMotion ? 0.3 : 1);
   g.fillStyle = 'rgba(20,25,34,0.35)'; g.fillRect(0, 0, w, h);
   const S = Math.min(w, h), ox = (w - S) / 2, oy = (h - S) / 2;
   g.fillStyle = 'rgba(236,222,178,0.9)';
@@ -936,7 +939,7 @@ function drawSand() {
     sand.x[k] = x; sand.y[k] = y;
     g.fillRect(ox + x * S, oy + y * S, 1.6, 1.6);
   }
-  if ((sand.tick++ % 12) === 0) $('#sandInfo').textContent = (tg.name ? tg.name + ' / ' : '') + 'Main frequency approx. ' + Math.round(Math.pow(2, sand.lf)) + ' Hz';
+  if ((sand.tick++ % 12) === 0) $('#sandInfo').textContent = tg.silent ? 'Silent: the sand moves when sound plays' : (tg.name ? tg.name + ' / ' : '') + 'Main frequency approx. ' + Math.round(Math.pow(2, sand.lf)) + ' Hz';
 }
 
 
