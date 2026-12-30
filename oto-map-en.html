@@ -1384,7 +1384,7 @@ function syncPanCtl(t) {
   const li = $(`#rows .row[data-id="${t.id}"]`); if (!li) return;
   const r = li.querySelector('input.pan'), o = li.querySelector('.panctl output');
   if (r && document.activeElement !== r) r.value = Math.round((t.ctlPan || 0) * 100);
-  if (o) o.textContent = panText(t.ctlPan || 0);
+  if (o) o.textContent = mcu.on ? dpPanText(t.ctlPan || 0) : panText(t.ctlPan || 0);
   const gr = li.querySelector('input.gain'), go = li.querySelector('.gainctl output');
   if (gr && document.activeElement !== gr) gr.value = (t.ctlGain || 0).toFixed(1);
   if (go) go.textContent = mcu.on ? 'Fader ' + Math.round(((t.ctlGain || 0) + 24) / 36 * 100) + '%' : gainText(t.ctlGain || 0);
@@ -1426,6 +1426,8 @@ const rowTrack = el => { const li = el.closest('.row'); return li && state.track
 const mcu = { on: false, acc: null, out: null, inp: null, lcd: Array(112).fill(' '), names: Array(8).fill(''), fader: Array(8).fill(-1), ring: Array(8).fill(-1), map: {} };
 try { mcu.map = JSON.parse(localStorage.getItem('otomap.mcuMap') || '{}'); } catch (err) {}
 const MCU_SERIAL = [0x4f, 0x54, 0x4f, 0x4d, 0x41, 0x50, 0x31];
+/* DP shows pan as <64 … 0 … 64> */
+const dpPanText = p => { const v = Math.round(clamp(p, -1, 1) * 64); return v === 0 ? '0' : v < 0 ? '<' + -v : v + '>'; };
 const mcuKey = t => String(t.name).toLowerCase();
 const mcuNorm = s => String(s).toLowerCase().replace(/[^a-z0-9\u3040-\u30ff\u4e00-\u9fff]/g, '');
 function mcuSend(bytes) { if (mcu.out) try { mcu.out.send(bytes); } catch (err) {} }
