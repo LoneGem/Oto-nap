@@ -1300,6 +1300,7 @@ const PLUG_URL = 'http://127.0.0.1:47310/stream';
 let plug = null;
 /* pairing code: kept in this browser only, sent to the plug-in on this computer only */
 const PLUG_BASE = 'http://127.0.0.1:47310';
+const PLUG_RELEASE_DB = 0.75;   /* per frame; the plug-in sends 20 frames a second */
 const codeKey = 'otomap.plugCode';
 let plugCode = '';
 try { plugCode = localStorage.getItem(codeKey) || ''; } catch (err) {}
@@ -1365,7 +1366,13 @@ function applyPlug(msg) {
       if (typeof d.ctl.gain === 'number') t.ctlGain = d.ctl.gain;
       syncPanCtl(t);
     }
-    if (Array.isArray(d.b)) for (let b = 0; b < BANDS; b++) { t.bands[b].pan = +d.b[b * 2] || 0; t.bands[b].db = isFinite(d.b[b * 2 + 1]) ? +d.b[b * 2 + 1] : -120; }
+    /* slow release: when a track goes quiet (gaps between bass notes), its points fade at about 15 dB/s instead of vanishing,
+       and keep their last position while they fade */
+    if (Array.isArray(d.b)) for (let b = 0; b < BANDS; b++) {
+      const band = t.bands[b], nd = isFinite(d.b[b * 2 + 1]) ? +d.b[b * 2 + 1] : -120, od = band.db;
+      if (nd >= od - PLUG_RELEASE_DB) { band.db = nd; band.pan = +d.b[b * 2] || 0; }
+      else band.db = od - PLUG_RELEASE_DB;
+    }
     if (Array.isArray(d.c)) for (let b = 0; b < BANDS; b++) t.bands[b].corr = isFinite(d.c[b]) ? clamp(+d.c[b], -1, 1) : undefined;
     if (Array.isArray(d.p)) {
       t.pts = Float32Array.from(d.p);
