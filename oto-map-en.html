@@ -806,7 +806,10 @@ function updateEntry(e) {
   const pos = e.geo.attributes.position.array, sh = dpShift(e.t);
   for (let b = 0; b < BANDS; b++) {
     const band = e.t.bands[b];
-    const zn = clamp((band.db + sh.db - (state.zTop - state.zRange)) / state.zRange, 0, 1);
+    /* a band that is sounding never drops out of sight because of a low DP fader: it stays at the back, so it can be grabbed again */
+    const zn0 = clamp((band.db - (state.zTop - state.zRange)) / state.zRange, 0, 1);
+    let zn = clamp((band.db + sh.db - (state.zTop - state.zRange)) / state.zRange, 0, 1);
+    if (zn0 > 0.02 && zn < 0.04) zn = 0.04;
     const x = clamp(band.pan + sh.pan, -1, 1), y = yOfFreq(bandCenter(b)), z = zn * 2 - 1;
     pos[b * 3] = x; pos[b * 3 + 1] = y; pos[b * 3 + 2] = z;
     const s = e.spheres[b];
