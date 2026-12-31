@@ -1014,11 +1014,11 @@ function drawSand() {
 
 
 /* ---------- chord sand: music theory on the Chladni plate ---------- */
-const CH = {"play": "▶ 再生", "stop": "■ 停止", "rough": "響きの濁り", "outside": "調の外の音:", "info": "和音:", "cat": {"outside": "理論の外", "dia": "ダイアトニック", "borrow": "短調から借りる", "secdom": "セカンダリー・ドミナント", "mediant": "3度離れたメジャー", "dorian": "ドリアンの IV", "harmV": "和声的短音階", "tritone": "裏コード", "neap": "ナポリの和音", "blues": "ブルースのセブンス", "cliche": "ライン・クリシェ", "mod": "転調・調ごと移る", "phryg": "フリジアンの ♭II", "picardy": "ピカルディの3度", "cluster": "クラスター（半音の重ね）", "common": "共通音（前の和音から残る音）"}, "preset": {"dia": "ダイアトニック I–vi–IV–V", "iiVI": "ii–V–I", "oudou": "王道進行 IV–V–iii–vi", "canon": "カノン進行", "komuro": "小室進行 vi–IV–V–I", "twoofus": "Just the Two of Us 進行 (丸サ進行)", "senmeri": "戦場のメリークリスマス型 (I に戻らない IV–V–iii–vi)", "kaze": "風をあつめて型 (IV/V、II メジャー、♭VI)", "tennen": "君は天然色型 (イントロ転調・クリシェ・借用 iv)", "creep": "Creep 型 (3度メジャー＋借用 iv)", "sweet": "Sweet Child 型 (♭VII)", "jude": "Hey Jude のコーダ型 (♭VII)", "yesterday": "Yesterday 型 (セカンダリー・ドミナント)", "something": "Something 型 (C7, D7)", "hotel": "Hotel California 型 (ドリアン IV・和声的 V)", "blues": "12小節ブルース", "tritone": "Ipanema 型 (裏コード G♭7)", "neap": "月光型 (ナポリの和音)", "cliche": "Stairway 型 (ライン・クリシェ)", "phryg": "Misirlou 型 (フリジアン)", "picardy": "ピカルディの3度", "walrus": "I Am the Walrus 型 (全部メジャー)", "truck": "最後に半音上へ転調", "giant": "Giant Steps (コルトレーン・チェンジ)"}};
+const CH = {"play": "▶ 再生", "stop": "■ 停止", "rough": "響きの濁り", "outside": "調の外の音:", "info": "和音:", "cat": {"outside": "理論の外", "dia": "ダイアトニック", "borrow": "短調から借りる", "secdom": "セカンダリー・ドミナント", "mediant": "3度離れたメジャー", "dorian": "ドリアンの IV", "harmV": "和声的短音階", "tritone": "裏コード", "neap": "ナポリの和音", "blues": "ブルースのセブンス", "cliche": "ライン・クリシェ", "mod": "転調・調ごと移る", "phryg": "フリジアンの ♭II", "picardy": "ピカルディの3度", "polymodal": "ポリモーダル（旋法の重ね）", "cluster": "クラスター（半音の重ね）", "common": "共通音（前の和音から残る音）"}, "preset": {"dia": "ダイアトニック I–vi–IV–V", "iiVI": "ii–V–I", "oudou": "王道進行 IV–V–iii–vi", "canon": "カノン進行", "komuro": "小室進行 vi–IV–V–I", "twoofus": "Just the Two of Us 進行 (丸サ進行)", "senmeri": "戦場のメリークリスマス型 (I に戻らない IV–V–iii–vi)", "kaze": "風をあつめて型 (IV/V、II メジャー、♭VI)", "tennen": "君は天然色型 (イントロ転調・クリシェ・借用 iv)", "creep": "Creep 型 (3度メジャー＋借用 iv)", "sweet": "Sweet Child 型 (♭VII)", "jude": "Hey Jude のコーダ型 (♭VII)", "yesterday": "Yesterday 型 (セカンダリー・ドミナント)", "something": "Something 型 (C7, D7)", "hotel": "Hotel California 型 (ドリアン IV・和声的 V)", "blues": "12小節ブルース", "tritone": "Ipanema 型 (裏コード G♭7)", "neap": "月光型 (ナポリの和音)", "cliche": "Stairway 型 (ライン・クリシェ)", "phryg": "Misirlou 型 (フリジアン)", "picardy": "ピカルディの3度", "walrus": "I Am the Walrus 型 (全部メジャー)", "truck": "最後に半音上へ転調", "giant": "Giant Steps (コルトレーン・チェンジ)"}};
 const CAT = {
   dia: { c: '#f0dcc0' }, borrow: { c: '#b07cff' }, secdom: { c: '#ff9a3d' }, mediant: { c: '#5fd3ff' },
   dorian: { c: '#5fe08a' }, harmV: { c: '#ffd84a' }, tritone: { c: '#ff6fb5' }, neap: { c: '#ff3b5c' },
-  blues: { c: '#c98a5a' }, cliche: { c: '#9fb3c8' }, mod: { c: '#ff4b2b' }, phryg: { c: '#2fe0c8' }, picardy: { c: '#fff1b8' }, cluster: { c: '#e8a8ff' }, common: { c: '#9ff0e0' }, outside: { c: '#ffffff' }
+  blues: { c: '#c98a5a' }, cliche: { c: '#9fb3c8' }, mod: { c: '#ff4b2b' }, phryg: { c: '#2fe0c8' }, picardy: { c: '#fff1b8' }, polymodal: { c: '#d4ff7a' }, cluster: { c: '#e8a8ff' }, common: { c: '#9ff0e0' }, outside: { c: '#ffffff' }
 };
 const QUAL = { '': [0, 4, 7], m: [0, 3, 7], dim: [0, 3, 6], aug: [0, 4, 8], '7': [0, 4, 7, 10], maj7: [0, 4, 7, 11], m7: [0, 3, 7, 10],
   m7b5: [0, 3, 6, 10], '6': [0, 4, 7, 9], m6: [0, 3, 7, 9], dim7: [0, 3, 6, 9], mM7: [0, 3, 7, 11],
@@ -1630,7 +1630,7 @@ function classifyCore(root, q, key) {
   if (isMaj && [3, 4, 8, 9].includes(iv)) return { cat: 'mediant', roman: ro };
   return { cat: 'outside', roman: ro };
 }
-/* the chord itself is in the key and only an added note is outside it:
+/* the chord itself is in the key and only an added note is outside it: two modes layered on one root (polymodal),
    a note held over from the last chord is a common tone; one a semitone from another chord note is a cluster */
 function refineOutside(ch, prev, key) {
   if (!ch || ch.cat !== 'outside' || !QUAL[ch.q]) return ch;
@@ -1640,6 +1640,12 @@ function refineOutside(ch, prev, key) {
   const pcs = iv.map(x => (ch.root + x) % 12), out = pcs.filter(p => !sc.includes(p));
   if (!out.length) return ch;
   const prevPcs = prev && QUAL[prev.q] ? QUAL[prev.q].map(x => (prev.root + x) % 12) : [];
+  /* polymodal (Bartók): over the same root, a key note and the note a semitone from it that belongs to the
+     neighbouring mode both sound, e.g. ♭9 with 9 (Phrygian + Aeolian) or 11 with ♯11 (Ionian + Lydian) */
+  const PAIRS = [[1, 2], [3, 4], [5, 6], [8, 9], [10, 11]];
+  const rel = p => (p - ch.root + 12) % 12;
+  if (out.every(p => PAIRS.some(([a, b]) => (rel(p) === a || rel(p) === b) && pcs.includes((ch.root + (rel(p) === a ? b : a)) % 12) && sc.includes((ch.root + (rel(p) === a ? b : a)) % 12))))
+    return { ...ch, cat: 'polymodal' };
   if (out.every(p => prevPcs.includes(p))) return { ...ch, cat: 'common' };
   if (out.every(p => pcs.includes((p + 1) % 12) || pcs.includes((p + 11) % 12))) return { ...ch, cat: 'cluster' };
   return ch;
@@ -1926,7 +1932,7 @@ void main(){
   gl_FragColor = vec4(pow(col, vec3(.9)), 1.);
 }`;
 const JUSTR = { 0: 1, 1: 16 / 15, 2: 9 / 8, 3: 6 / 5, 4: 5 / 4, 5: 4 / 3, 6: 45 / 32, 7: 3 / 2, 8: 8 / 5, 9: 5 / 3, 10: 9 / 5, 11: 15 / 8 };
-const CAT_TENSION = { borrow: .5, secdom: .6, tritone: .6, neap: .6, mediant: .55, harmV: .4, picardy: .2, dorian: .4, phryg: .55, blues: .45, mod: .7, cliche: .3, cluster: .75, common: .35, outside: 1 };
+const CAT_TENSION = { borrow: .5, secdom: .6, tritone: .6, neap: .6, mediant: .55, harmV: .4, picardy: .2, dorian: .4, phryg: .55, blues: .45, mod: .7, cliche: .3, polymodal: .6, cluster: .75, common: .35, outside: 1 };
 const DIA_TENSION = { 0: 0, 2: .15, 3: .1, 4: .1, 5: .15, 7: .35, 8: .15, 9: .1, 10: .3, 11: .4 };
 const pat = { style: 'mandala', gl: null, u: null, cur: null, prev: null, changedAt: -1e9, bloomAt: -1e9, bloomAmt: 0, tension: 0, hist: [], marks: [], last: 0, sig: '', t: 0, lastT: 0, pulse: 0, drumDb: -90 };
 function colorRGB(c) {
