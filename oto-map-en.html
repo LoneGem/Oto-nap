@@ -229,26 +229,6 @@ h1 { font-family: var(--font-mono); font-weight: 500; letter-spacing: .08em; tex
   <section class="panel" id="vSand" aria-label="Sand" hidden>
     <header><h2>Sand patterns (Chladni figures)</h2><span class="cap" id="sandInfo"></span></header>
     <canvas id="sand"></canvas>
-    <div class="chpanel" aria-label="Play chords on the sand">
-      <h3>Play chords on the sand</h3>
-      <p class="cap">Each note of the chord adds its own pattern. The rougher the harmony, the less the sand settles, and the more notes outside the key, the more the lines bend. The colour shows what kind of chord it is (how it leaves the key).</p>
-      <div class="bar">
-        <label>Key <select id="chKey" aria-label="Key"></select></label>
-        <select id="chMode" aria-label="Major/minor"><option value="major">Major</option><option value="minor">Minor</option></select>
-        <label class="splitchk"><input type="checkbox" id="chSev"> Sevenths</label>
-        <button class="btn" id="chOff" type="button">Back to track pattern</button>
-      </div>
-      <div class="chrow" id="chDia"></div>
-      <div class="chrow" id="chEx"></div>
-      <div class="bar">
-        <select id="chPreset" aria-label="Progression"></select>
-        <button class="btn primary" id="chPlay" type="button">▶ Play</button>
-        <label class="splitchk"><input type="checkbox" id="chLoop" checked> Loop</label>
-      </div>
-      <div class="chstrip" id="chStrip"></div>
-      <div class="chnow" id="chNow" aria-live="polite"></div>
-      <div class="chlegend" id="chLegend"></div>
-    </div>
     <p class="cap">When a plate is vibrated by a speaker, sand gathers on the lines that do not move (the nodes) and forms a pattern. This recreates it from the main frequency of the sound: low sounds make coarse patterns, high sounds fine ones. With files loaded, hover over a track or select its row to see that track's pattern.</p>
   </section>
 
@@ -1142,7 +1122,8 @@ function drawChordSand() {
   }
   if ((sand.tick++ % 12) === 0) $('#sandInfo').textContent = CH.info + ' ' + c.sym;
 }
-{
+/* the chord-progression samples were taken off the page; the theory code stays for out-of-key colouring */
+if ($('#chPreset')) {
   $('#chKey').innerHTML = SHARP.map((n, i) => `<option value="${i}">${[1, 3, 6, 8, 10].includes(i) ? n + '/' + FLAT[i] : n}</option>`).join('');
   $('#chPreset').innerHTML = PRESETS.map(p => `<option value="${p.id}">${esc(CH.preset[p.id])}</option>`).join('');
   $('#chLegend').innerHTML = Object.keys(CAT).map(k => `<span class="chl"><i style="background:${CAT[k].c}"></i>${esc(CH.cat[k])}</span>`).join('');
