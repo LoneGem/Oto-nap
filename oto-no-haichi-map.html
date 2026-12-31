@@ -1014,11 +1014,11 @@ function drawSand() {
 
 
 /* ---------- chord sand: music theory on the Chladni plate ---------- */
-const CH = {"play": "▶ 再生", "stop": "■ 停止", "rough": "響きの濁り", "outside": "調の外の音:", "info": "和音:", "cat": {"outside": "理論の外", "dia": "ダイアトニック", "borrow": "短調から借りる", "secdom": "セカンダリー・ドミナント", "mediant": "3度離れたメジャー", "dorian": "ドリアンの IV", "harmV": "和声的短音階", "tritone": "裏コード", "neap": "ナポリの和音", "blues": "ブルースのセブンス", "cliche": "ライン・クリシェ", "mod": "転調・調ごと移る", "phryg": "フリジアンの ♭II", "picardy": "ピカルディの3度", "polymodal": "ポリモーダル（旋法の重ね）", "cluster": "クラスター（半音の重ね）", "common": "共通音（前の和音から残る音）"}, "preset": {"dia": "ダイアトニック I–vi–IV–V", "iiVI": "ii–V–I", "oudou": "王道進行 IV–V–iii–vi", "canon": "カノン進行", "komuro": "小室進行 vi–IV–V–I", "twoofus": "Just the Two of Us 進行 (丸サ進行)", "senmeri": "戦場のメリークリスマス型 (I に戻らない IV–V–iii–vi)", "kaze": "風をあつめて型 (IV/V、II メジャー、♭VI)", "tennen": "君は天然色型 (イントロ転調・クリシェ・借用 iv)", "creep": "Creep 型 (3度メジャー＋借用 iv)", "sweet": "Sweet Child 型 (♭VII)", "jude": "Hey Jude のコーダ型 (♭VII)", "yesterday": "Yesterday 型 (セカンダリー・ドミナント)", "something": "Something 型 (C7, D7)", "hotel": "Hotel California 型 (ドリアン IV・和声的 V)", "blues": "12小節ブルース", "tritone": "Ipanema 型 (裏コード G♭7)", "neap": "月光型 (ナポリの和音)", "cliche": "Stairway 型 (ライン・クリシェ)", "phryg": "Misirlou 型 (フリジアン)", "picardy": "ピカルディの3度", "walrus": "I Am the Walrus 型 (全部メジャー)", "truck": "最後に半音上へ転調", "giant": "Giant Steps (コルトレーン・チェンジ)"}};
+const CH = {"play": "▶ 再生", "stop": "■ 停止", "rough": "響きの濁り", "outside": "調の外の音:", "info": "和音:", "cat": {"outside": "理論の外", "dia": "ダイアトニック", "borrow": "短調から借りる", "secdom": "セカンダリー・ドミナント", "mediant": "3度離れたメジャー", "dorian": "ドリアンの IV", "harmV": "和声的短音階", "tritone": "裏コード", "neap": "ナポリの和音", "blues": "ブルースのセブンス", "cliche": "ライン・クリシェ", "mod": "転調・調ごと移る", "phryg": "フリジアンの ♭II", "picardy": "ピカルディの3度", "residue": "前の調の名残", "polymodal": "ポリモーダル（旋法の重ね）", "cluster": "クラスター（半音の重ね）", "common": "共通音（前の和音から残る音）"}, "preset": {"dia": "ダイアトニック I–vi–IV–V", "iiVI": "ii–V–I", "oudou": "王道進行 IV–V–iii–vi", "canon": "カノン進行", "komuro": "小室進行 vi–IV–V–I", "twoofus": "Just the Two of Us 進行 (丸サ進行)", "senmeri": "戦場のメリークリスマス型 (I に戻らない IV–V–iii–vi)", "kaze": "風をあつめて型 (IV/V、II メジャー、♭VI)", "tennen": "君は天然色型 (イントロ転調・クリシェ・借用 iv)", "creep": "Creep 型 (3度メジャー＋借用 iv)", "sweet": "Sweet Child 型 (♭VII)", "jude": "Hey Jude のコーダ型 (♭VII)", "yesterday": "Yesterday 型 (セカンダリー・ドミナント)", "something": "Something 型 (C7, D7)", "hotel": "Hotel California 型 (ドリアン IV・和声的 V)", "blues": "12小節ブルース", "tritone": "Ipanema 型 (裏コード G♭7)", "neap": "月光型 (ナポリの和音)", "cliche": "Stairway 型 (ライン・クリシェ)", "phryg": "Misirlou 型 (フリジアン)", "picardy": "ピカルディの3度", "walrus": "I Am the Walrus 型 (全部メジャー)", "truck": "最後に半音上へ転調", "giant": "Giant Steps (コルトレーン・チェンジ)"}};
 const CAT = {
   dia: { c: '#f0dcc0' }, borrow: { c: '#b07cff' }, secdom: { c: '#ff9a3d' }, mediant: { c: '#5fd3ff' },
   dorian: { c: '#5fe08a' }, harmV: { c: '#ffd84a' }, tritone: { c: '#ff6fb5' }, neap: { c: '#ff3b5c' },
-  blues: { c: '#c98a5a' }, cliche: { c: '#9fb3c8' }, mod: { c: '#ff4b2b' }, phryg: { c: '#2fe0c8' }, picardy: { c: '#fff1b8' }, polymodal: { c: '#d4ff7a' }, cluster: { c: '#e8a8ff' }, common: { c: '#9ff0e0' }, outside: { c: '#ffffff' }
+  blues: { c: '#c98a5a' }, cliche: { c: '#9fb3c8' }, mod: { c: '#ff4b2b' }, phryg: { c: '#2fe0c8' }, picardy: { c: '#fff1b8' }, residue: { c: '#e8957f' }, polymodal: { c: '#d4ff7a' }, cluster: { c: '#e8a8ff' }, common: { c: '#9ff0e0' }, outside: { c: '#ffffff' }
 };
 const QUAL = { '': [0, 4, 7], m: [0, 3, 7], dim: [0, 3, 6], aug: [0, 4, 8], '7': [0, 4, 7, 10], maj7: [0, 4, 7, 11], m7: [0, 3, 7, 10],
   m7b5: [0, 3, 6, 10], '6': [0, 4, 7, 9], m6: [0, 3, 7, 9], dim7: [0, 3, 6, 9], mM7: [0, 3, 7, 11],
@@ -1630,6 +1630,13 @@ function classifyCore(root, q, key) {
   if (isMaj && [3, 4, 8, 9].includes(iv)) return { cat: 'mediant', roman: ro };
   return { cat: 'outside', roman: ro };
 }
+const RESIDUE_N = 8;   /* chord changes the old key's echo lasts */
+function residueTint(t) {   /* from the key-change red-orange, through dusty coral, to a faded rose */
+  const A = [0xff, 0x4b, 0x2b], B = [0xe8, 0x95, 0x7f], C = [0xd2, 0xb4, 0xab];
+  const m = (x, y, u) => Math.round(x + (y - x) * u);
+  const c = t < 0.5 ? A.map((v, i) => m(v, B[i], t * 2)) : B.map((v, i) => m(v, C[i], (t - 0.5) * 2));
+  CAT.residue.c = '#' + c.map(v => v.toString(16).padStart(2, '0')).join('');
+}
 /* the chord itself is in the key and only an added note is outside it: two modes layered on one root (polymodal),
    a note held over from the last chord is a common tone; one a semitone from another chord note is a cluster */
 function refineOutside(ch, prev, key) {
@@ -1639,6 +1646,11 @@ function refineOutside(ch, prev, key) {
   if (!core.every(p => sc.includes(p))) return ch;
   const pcs = iv.map(x => (ch.root + x) % 12), out = pcs.filter(p => !sc.includes(p));
   if (!out.length) return ch;
+  /* for the first chords after a key change, notes of the old key are its echo; the colour fades as the chords go by */
+  if (harm.prevKey && (harm.residueN || 0) < RESIDUE_N) {
+    const old = SCALE_OF[harm.prevKey.mode].map(x => (x + harm.prevKey.pc) % 12);
+    if (out.every(p => old.includes(p))) { residueTint((harm.residueN || 0) / RESIDUE_N); return { ...ch, cat: 'residue' }; }
+  }
   const prevPcs = prev && QUAL[prev.q] ? QUAL[prev.q].map(x => (prev.root + x) % 12) : [];
   /* polymodal (Bartók): over the same root, a key note and the note a semitone from it that belongs to the
      neighbouring mode both sound, e.g. ♭9 with 9 (Phrygian + Aeolian) or 11 with ♯11 (Ionian + Lydian) */
@@ -1673,6 +1685,9 @@ function harmUpdate() {
   if ((harm.tick++ % 4) !== 0) return;
   harm.est = estimateKey(harm.slow);
   harm.key = harm.manual || (harm.est && harm.est.r > 0.45 ? { pc: harm.est.pc, mode: harm.est.mode } : harm.key);
+  /* a change of key: remember the old one for a while, its notes may linger (an echo of the last key) */
+  if (harm.key && harm.lastKey && (harm.key.pc !== harm.lastKey.pc || harm.key.mode !== harm.lastKey.mode)) { harm.prevKey = harm.lastKey; harm.residueN = 0; }
+  if (harm.key) harm.lastKey = { pc: harm.key.pc, mode: harm.key.mode };
   /* each track on its own: a chord when it plays three or more notes, otherwise its main note */
   let best = null;
   for (const t of state.tracks) {
@@ -1711,7 +1726,7 @@ function harmUpdate() {
   const sym = ch ? ch.sym : '';
   if (harm.cand && harm.cand.sym === sym) harm.candN++; else { harm.cand = ch || { sym: '' }; harm.candN = 1; }
   if (harm.candN === 3) {
-    if (harm.cand.sym && (!harm.chord || harm.chord.sym !== harm.cand.sym)) { harm.prevChord = harm.chord; harm.chord = harm.cand; harm.hist.push(harm.chord); if (harm.hist.length > 12) harm.hist.shift(); }
+    if (harm.cand.sym && (!harm.chord || harm.chord.sym !== harm.cand.sym)) { if (harm.prevKey) { harm.residueN = (harm.residueN || 0) + 1; if (harm.residueN > RESIDUE_N) harm.prevKey = null; } harm.prevChord = harm.chord; harm.chord = harm.cand; harm.hist.push(harm.chord); if (harm.hist.length > 12) harm.hist.shift(); }
     if (!harm.cand.sym && !any) harm.chord = null;
   }
   /* no chord for about a second and a half (a single line, drums only): drop the old chord */
@@ -1932,7 +1947,7 @@ void main(){
   gl_FragColor = vec4(pow(col, vec3(.9)), 1.);
 }`;
 const JUSTR = { 0: 1, 1: 16 / 15, 2: 9 / 8, 3: 6 / 5, 4: 5 / 4, 5: 4 / 3, 6: 45 / 32, 7: 3 / 2, 8: 8 / 5, 9: 5 / 3, 10: 9 / 5, 11: 15 / 8 };
-const CAT_TENSION = { borrow: .5, secdom: .6, tritone: .6, neap: .6, mediant: .55, harmV: .4, picardy: .2, dorian: .4, phryg: .55, blues: .45, mod: .7, cliche: .3, polymodal: .6, cluster: .75, common: .35, outside: 1 };
+const CAT_TENSION = { borrow: .5, secdom: .6, tritone: .6, neap: .6, mediant: .55, harmV: .4, picardy: .2, dorian: .4, phryg: .55, blues: .45, mod: .7, cliche: .3, residue: .65, polymodal: .6, cluster: .75, common: .35, outside: 1 };
 const DIA_TENSION = { 0: 0, 2: .15, 3: .1, 4: .1, 5: .15, 7: .35, 8: .15, 9: .1, 10: .3, 11: .4 };
 const pat = { style: 'mandala', gl: null, u: null, cur: null, prev: null, changedAt: -1e9, bloomAt: -1e9, bloomAmt: 0, tension: 0, hist: [], marks: [], last: 0, sig: '', t: 0, lastT: 0, pulse: 0, drumDb: -90 };
 function colorRGB(c) {
