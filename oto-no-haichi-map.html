@@ -1687,10 +1687,13 @@ function harmUpdate() {
     if (chordT) {
       const up = []; let mx = 0; for (let i = 0; i < 12; i++) mx = Math.max(mx, chordT.fk[i]);
       for (let i = 0; i < 12; i++) if (chordT.fk[i] > 0.25 * mx && chordT.fk[i] > 0.12) up.push(i);
-      const lines = state.tracks.filter(t => t !== chordT && t.harm && t.harm.single && t.group !== 'vocal');
-      const rootT = lines.filter(t => t.group === 'bass').sort((a, b) => b.kl - a.kl)[0] || lines.sort((a, b) => b.kl - a.kl)[0];
-      if (rootT && up.length >= 2 && !up.includes(rootT.harm.root)) {
-        const oc = chordOnRoot(rootT.harm.root, up);
+      /* a bass track gives its strongest note as the root even when its overtones look like more notes */
+      const argmax = k => { let bi = 0; for (let i = 1; i < 12; i++) if (k[i] > k[bi]) bi = i; return bi; };
+      const basses = state.tracks.filter(t => t !== chordT && t.harm && t.group === 'bass').sort((a, b) => b.kl - a.kl);
+      const lines = state.tracks.filter(t => t !== chordT && t.harm && t.harm.single && t.group !== 'vocal').sort((a, b) => b.kl - a.kl);
+      const rootT = basses[0] || lines[0], rootPc = rootT ? argmax(rootT.fk) : -1;
+      if (rootT && up.length >= 2 && !up.includes(rootPc)) {
+        const oc = chordOnRoot(rootPc, up);
         if (oc) ch = { ...oc, ...classify(oc.root, oc.q, harm.key), sym: noteName(oc.root, harm.key) + qName(oc.q), chord: true, onRoot: true };
       }
     }
