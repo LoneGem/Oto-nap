@@ -71,6 +71,7 @@ select { font: inherit; padding: 7px 10px; border-radius: 8px; border: 1px solid
 .harmNow .wait { color: var(--muted); font-size: 13px; }
 .harmHist { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .harmHist span { font-family: var(--font-mono); }
+.tch { font: 12px/1.5 var(--font-mono); margin-top: 4px; min-height: 18px; }
 .notes { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 3px; margin-top: 8px; }
 .notes i { font: normal 10px/18px var(--font-mono); text-align: center; border-radius: 4px; background: rgba(255,255,255,.04); color: var(--muted); }
 .clash li.more { color: var(--muted); font-family: inherit; }
@@ -498,7 +499,7 @@ function renderList() {
         <div><dt>Level</dt><dd data-k="db"></dd></div>
       </dl>
       <button class="x" type="button" aria-label="Remove ${esc(t.name)}">×</button>
-      ${t.plug && t.group !== 'drums' ? `<div class="notes" aria-hidden="true">${Array.from({ length: 12 }, (_, i) => `<i data-pc="${i}"></i>`).join('')}</div>` : ''}
+      ${t.plug && t.group !== 'drums' ? `<div class="notes" aria-hidden="true">${Array.from({ length: 12 }, (_, i) => `<i data-pc="${i}"></i>`).join('')}</div><div class="tch"></div>` : ''}
       ${t.plug && mcu.on ? `<label class="panctl">DP<select class="mcuStrip">${mcuOptions(t)}</select></label>` : ''}
       ${t.plug ? `<label class="panctl">Pan<input type="range" class="pan" min="-100" max="100" step="1" value="${Math.round((t.ctlPan || 0) * 100)}"><output>${panText(t.ctlPan || 0)}</output></label>
       <label class="panctl gainctl">Volume<input type="range" class="gain" min="-24" max="12" step="0.1" value="${(t.ctlGain || 0).toFixed(1)}"><output>${gainText(t.ctlGain || 0)}</output></label>` : ''}
@@ -902,7 +903,7 @@ function sandTarget() {
     return { f: bf, e: clamp((L.db + 55) / 45, 0, 1), name: 'Live input' };
   }
   /* while chords are heard from the plug-in, the plate follows the chord root: every chord change changes the pattern */
-  if (harm.chord && harm.any && !state.hover) {
+  if (harm.chord && harm.any && !(state.hover >= 0)) {
     const c = harm.chord;
     return { f: 220 * Math.pow(2, ((c.root - 9 + 12) % 12) / 12), e: Math.max(0.3, harm.energy), name: c.sym + ' ' + c.roman + (c.cat === 'dia' ? '' : ' · ' + catLabel(c.cat)) };
   }
@@ -918,8 +919,58 @@ function sandTarget() {
   if (!sounding.length) return { f: Math.pow(2, sand.lf), e: 0, name: '', silent: true };
   return sounding.find(d => d.id === state.hover) || sounding[Math.floor(performance.now() / 3500) % sounding.length];
 }
+
+/* ---------- one plate per track: each track's own notes shape its own sand, in the track's colour ---------- */
+const plates = new Map(), PLATE_N = 2600;
+function plateOf(t) {
+  let p = plates.get(t.id);
+  if (!p) { p = { x: new Float32Array(PLATE_N), y: new Float32Array(PLATE_N), lf: Math.log2(220), e: 0.2, warp: 0 }; for (let k = 0; k < PLATE_N; k++) { p.x[k] = Math.random(); p.y[k] = Math.random(); } plates.set(t.id, p); }
+  return p;
+}
+function plateTarget(t) {
+  const e = t.db < -60 ? 0 : clamp((t.db + 50) / 40, 0, 1), h = t.harm;
+  if (h && h.root >= 0) return { f: 220 * Math.pow(2, ((h.root - 9 + 12) % 12) / 12) * (t.group === 'bass' ? 0.5 : 1), e, cat: h.cat || 'dia', root: h.root };
+  let bi = 0, bd = -Infinity;
+  for (let b = 0; b < BANDS; b++) { const c = bandCenter(b); if (c < 60 || c > 4000) continue; if (t.bands[b].db > bd) { bd = t.bands[b].db; bi = b; } }
+  return { f: bandCenter(bi), e, cat: 'dia', root: 0 };
+}
+function drawPlates(list) {
+  const { g, w, h } = fit($('#sand'));
+  g.fillStyle = 'rgba(20,25,34,0.35)'; g.fillRect(0, 0, w, h);
+  const n = list.length, cols = Math.max(1, Math.ceil(Math.sqrt(n * w / h))), rows = Math.ceil(n / cols);
+  const cw = w / cols, rh = h / rows, S = Math.max(40, Math.min(cw, rh - 20) - 10);
+  const lo = Math.log2(60), hi = Math.log2(4000), P = Math.PI;
+  list.forEach((t, idx) => {
+    const p = plateOf(t), tg = plateTarget(t);
+    p.lf += (Math.log2(tg.f) - p.lf) * 0.08; p.e += (tg.e - p.e) * 0.15;
+    const wt = tg.cat !== 'dia' ? (tg.cat === 'outside' ? 0.08 : 0.035) : 0; p.warp += (wt - p.warp) * 0.08;
+    const pos = clamp((p.lf - lo) / (hi - lo), 0, 1) * (MODES.length - 1), i = Math.min(MODES.length - 2, Math.floor(pos)), fr = pos - i;
+    const [n1, m1] = MODES[i], [n2, m2] = MODES[i + 1];
+    const step = p.e < 0.02 ? 0 : (0.004 + 0.05 * p.e) * (reduceMotion ? 0.3 : 1), wph = tg.root * 0.52;
+    const ox = (idx % cols) * cw + (cw - S) / 2, oy = Math.floor(idx / cols) * rh + 18 + (rh - 20 - S) / 2;
+    const tint = tg.cat !== 'dia' && p.warp > 0.01 ? CAT[tg.cat].c : t.color;
+    g.fillStyle = tint;
+    for (let k = 0; k < PLATE_N; k++) {
+      let x = p.x[k], y = p.y[k];
+      const wx = x + p.warp * Math.sin(5.1 * y + wph), wy = y + p.warp * Math.sin(4.3 * x + wph * 1.3);
+      const v1 = Math.cos(n1 * P * wx) * Math.cos(m1 * P * wy) - Math.cos(m1 * P * wx) * Math.cos(n1 * P * wy);
+      const v2 = Math.cos(n2 * P * wx) * Math.cos(m2 * P * wy) - Math.cos(m2 * P * wx) * Math.cos(n2 * P * wy);
+      const v = Math.abs(v1 * (1 - fr) + v2 * fr);
+      x += (Math.random() - 0.5) * step * v; y += (Math.random() - 0.5) * step * v;
+      if (x < 0) x = -x; else if (x > 1) x = 2 - x;
+      if (y < 0) y = -y; else if (y > 1) y = 2 - y;
+      p.x[k] = x; p.y[k] = y;
+      g.fillRect(ox + x * S, oy + y * S, 1.4, 1.4);
+    }
+    g.strokeStyle = 'rgba(255,255,255,0.08)'; g.strokeRect(ox - 0.5, oy - 0.5, S + 1, S + 1);
+    g.font = '12px ui-monospace, Menlo, monospace'; g.fillStyle = tg.cat !== 'dia' ? CAT[tg.cat].c : 'rgba(236,228,214,0.9)';
+    g.fillText(t.name + (t.harm ? '  ' + t.harm.sym : ''), ox, oy - 6, S);
+  });
+}
 function drawSand() {
   if (chord.active && chord.cur) { drawChordSand(); return; }
+  const multi = state.tracks.filter(t => t.plug && t.on && t.bands);
+  if (multi.length > 1 && !(state.hover >= 0)) { drawPlates(multi); if ((sand.tick++ % 12) === 0) $('#sandInfo').textContent = 'One plate per track (select a track’s row to show only that track, large)'; return; }
   const { g, w, h } = fit($('#sand'));
   const tg = sandTarget();
   sand.lf += (Math.log2(tg.f) - sand.lf) * 0.05; sand.e += (tg.e - sand.e) * 0.1;
@@ -1524,18 +1575,45 @@ function harmUpdate() {
     if (t.group === 'bass' && w > bassW) { let bi = 0; for (let i = 1; i < 12; i++) if (t.k[i] > t.k[bi]) bi = i; bassW = w; bassPc = bi; }
   }
   for (let i = 0; i < 12; i++) { harm.fast[i] += (mix[i] - harm.fast[i]) * 0.3; if (any) harm.slow[i] += (mix[i] - harm.slow[i]) * 0.004; }
+  for (const t of state.tracks) {
+    if (!t.plug || !t.k) continue;
+    if (!t.fk) t.fk = new Float32Array(12);
+    const loud = t.group !== 'drums' && t.kl > -80;
+    for (let i = 0; i < 12; i++) t.fk[i] += ((loud ? t.k[i] : 0) - t.fk[i]) * 0.3;
+  }
   harm.any = any;
   harm.energy = tr.reduce((m, t) => Math.max(m, clamp((t.db + 50) / 40, 0, 1)), 0);
   if ((harm.tick++ % 4) !== 0) return;
   harm.est = estimateKey(harm.slow);
   harm.key = harm.manual || (harm.est && harm.est.r > 0.45 ? { pc: harm.est.pc, mode: harm.est.mode } : harm.key);
-  let ch = null;
-  if (any && harm.key) { const dc = detectChord(harm.fast, bassPc); if (dc) ch = { ...dc, ...classify(dc.root, dc.q, harm.key), sym: noteName(dc.root, harm.key) + dc.q }; }
+  /* each track on its own: a chord when it plays three or more notes, otherwise its main note */
+  let best = null;
+  for (const t of state.tracks) {
+    if (!t.plug || !t.fk) continue;
+    if (t.group === 'drums' || !(t.kl > -80) || !harm.key) { t.harm = null; continue; }
+    const strong = []; for (let i = 0; i < 12; i++) if (t.fk[i] > 0.18) strong.push(i);
+    let h = null;
+    if (strong.length >= 3) { const dc = detectChord(t.fk, -1); if (dc) h = { root: dc.root, q: dc.q, ...classify(dc.root, dc.q, harm.key), sym: noteName(dc.root, harm.key) + dc.q, chord: true }; }
+    if (!h) { let bi = 0; for (let i = 1; i < 12; i++) if (t.fk[i] > t.fk[bi]) bi = i; if (t.fk[bi] > 0.2) h = { root: bi, sym: noteName(bi, harm.key), single: true }; }
+    t.harm = h;
+    if (h && h.chord) { const w = Math.pow(10, t.kl / 20) * ({ keys: 1, guitar: 1, other: 0.7, bass: 0.5, vocal: 0.4 }[t.group] ?? 0.7); if (!best || w > best.w) best = { w, h }; }
+  }
+  let ch = best ? best.h : null;
+  /* fall back to the whole mix only when no chord instrument is sounding */
+  const chordInst = state.tracks.some(t => t.plug && t.on && (t.group === 'keys' || t.group === 'guitar') && t.kl > -80);
+  if (!ch && !chordInst && any && harm.key) { const dc = detectChord(harm.fast, bassPc); if (dc) ch = { ...dc, ...classify(dc.root, dc.q, harm.key), sym: noteName(dc.root, harm.key) + dc.q }; }
   const sym = ch ? ch.sym : '';
   if (harm.cand && harm.cand.sym === sym) harm.candN++; else { harm.cand = ch || { sym: '' }; harm.candN = 1; }
   if (harm.candN === 3) {
     if (harm.cand.sym && (!harm.chord || harm.chord.sym !== harm.cand.sym)) { harm.chord = harm.cand; harm.hist.push(harm.chord); if (harm.hist.length > 12) harm.hist.shift(); }
     if (!harm.cand.sym && !any) harm.chord = null;
+  }
+  const sc = SCALE_OF[harm.key ? harm.key.mode : 'major'].map(x => (x + (harm.key ? harm.key.pc : 0)) % 12);
+  const cpcs = harm.chord ? QUAL[harm.chord.q].map(x => (harm.chord.root + x) % 12) : [];
+  for (const t of state.tracks) if (t.harm && t.harm.single) {
+    const pc = t.harm.root;
+    t.harm.cat = sc.includes(pc) ? 'dia' : cpcs.includes(pc) && harm.chord.cat !== 'dia' ? harm.chord.cat : 'outside';
+    t.harm.roman = '';
   }
   renderHarm(); updateNotes();
 }
@@ -1561,6 +1639,8 @@ function updateNotes() {
   for (const t of state.tracks) {
     if (!t.plug || !t.k) continue;
     const box = $(`#rows .row[data-id="${t.id}"] .notes`); if (!box) continue;
+    const lab = box.nextElementSibling, h = t.harm;
+    if (lab) { lab.textContent = h ? h.sym + (h.roman ? '  ' + h.roman : '') + (h.cat && h.cat !== 'dia' ? '  · ' + catLabel(h.cat) : '') : ''; lab.style.color = h && h.cat && h.cat !== 'dia' ? CAT[h.cat].c : ''; }
     const loud = t.kl > -80;
     box.querySelectorAll('i').forEach(el => {
       const pc = +el.dataset.pc, v = loud ? t.k[pc] : 0;
