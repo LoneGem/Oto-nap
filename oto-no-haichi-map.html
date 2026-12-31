@@ -1537,6 +1537,39 @@ function estimateKey(ch) {   /* Krumhansl-Kessler key profiles */
   return best;
 }
 const CHORD_Q = Object.entries(QUAL);
+/* a chord over a given root: the bass plays the root, the chord track plays a rootless voicing above it.
+   Name it from the intervals that sound, so voicings without a third or a seventh still read right. */
+const DYNR = {}, QCORE = {};
+function chordOnRoot(root, pcs) {
+  const S = new Set(pcs.map(p => (p - root + 12) % 12)); S.add(0);
+  const has = x => S.has(x), alts = [1, 3, 6, 8].filter(has);
+  let third = has(4) ? 4 : has(3) ? 3 : has(5) ? 5 : has(2) ? 2 : -1;
+  if (third < 0) return null;
+  const minor = third === 3, sus = third === 5 || third === 2;
+  let sev = has(10) ? 10 : has(11) ? 11 : -1;
+  /* a major third with two or more altered notes is a dominant even when the seventh is left out */
+  const dom = !minor && !sus && (sev === 10 || (sev < 0 && alts.length >= 2 && !has(11)));
+  const used = new Set([0, third, sev]); if (has(7)) used.add(7);
+  const core = [0, third]; if (has(7)) core.push(7); if (sev >= 0) core.push(sev); else if (dom) core.push(10);
+  if (core.length < 3) return null;   /* root and one more note is not yet a chord */
+  const T = dom ? { 1: '♭9', 2: '9', 3: '♯9', 5: '11', 6: '♯11', 8: '♭13', 9: '13' }
+                : { 1: '♭9', 2: '9', 5: '11', 6: '♯11', 8: '♭13', 9: sev >= 0 ? '13' : '6' };
+  const tens = [1, 2, 3, 5, 6, 8, 9].filter(x => has(x) && !used.has(x) && T[x] && !(minor && x === 3));
+  let base = minor ? 'm' : '';
+  if (sev === 11) base += 'maj7'; else if (sev === 10 || dom) base += '7';
+  if (sus) base += third === 5 ? 'sus4' : 'sus2';
+  let lab = base;
+  if (dom && alts.length >= 3) lab = base + 'alt';
+  else if (tens.length) lab = base + '(' + tens.map(x => T[x]).join(', ') + ')';
+  const q = 'on:' + lab;
+  if (!QUAL[q]) {
+    QUAL[q] = core.concat(tens); QNAME[q] = lab; QCORE[q] = core.length;
+    DYNR[q] = minor ? lab.slice(1) : lab;
+    if (dom) DOM7.add(q); if (minor) MINORQ.add(q);
+  }
+  return { root, q };
+}
+
 function detectChord(ch, bassPc) {
   let nc = 0; for (let i = 0; i < 12; i++) nc += ch[i] * ch[i]; if (nc < 1e-6) return null;
   /* a chord needs at least three notes that really sound; one note or an interval is not a chord */
@@ -1561,7 +1594,7 @@ function romanOf(iv, q) {
   const SUF = { '': '', m: '', '7': '7', maj7: 'maj7', m7: '7', dim: '°', m7b5: 'ø7', aug: '+', sus2: 'sus2', sus4: 'sus4', '6': '6', m6: '6', dim7: '°7',
     mM7: '(maj7)', '7sus4': '7sus4', add9: 'add9', madd9: 'add9', '69': '6/9', '9': '9', maj9: 'maj9', m9: '9', '7b9': '7(♭9)', '7#9': '7(♯9)',
     '11': '11', m11: '11', '7#11': '7(♯11)', 'maj7#11': 'maj7(♯11)', '13': '13', maj13: 'maj13' };
-  return r + (SUF[q] ?? q);
+  return r + (SUF[q] ?? (DYNR[q] ?? q));
 }
 function diaQual(iv, key) {   /* quality of the diatonic triad on a scale degree: 'm', '' or 'dim' */
   const sc = SCALE_OF[key.mode], i = sc.indexOf(iv); if (i < 0) return '';
@@ -1570,12 +1603,12 @@ function diaQual(iv, key) {   /* quality of the diatonic triad on a scale degree
 }
 function classify(root, q, key) {
   const r = classifyCore(root, q, key);
-  const iv = (root - key.pc + 12) % 12, sc = SCALE_OF[key.mode], tens = QUAL[q].slice(4).map(x => (iv + x) % 12);
+  const iv = (root - key.pc + 12) % 12, sc = SCALE_OF[key.mode], tens = QUAL[q].slice(QCORE[q] ?? 4).map(x => (iv + x) % 12);
   if (r.cat === 'dia' && tens.some(x => !sc.includes(x)) && !DOM7.has(q)) r.cat = tens.every(x => SCALE_OF.minor.includes(x)) && key.mode === 'major' ? 'borrow' : 'outside';
   return r;   /* altered tensions on a dominant (♭9, ♯9, ♯11) are ordinary practice and keep the chord's own category */
 }
 function classifyCore(root, q, key) {
-  const iv = (root - key.pc + 12) % 12, sc = SCALE_OF[key.mode], pcs = QUAL[q].slice(0, 4).map(x => (iv + x) % 12);
+  const iv = (root - key.pc + 12) % 12, sc = SCALE_OF[key.mode], pcs = QUAL[q].slice(0, QCORE[q] ?? 4).map(x => (iv + x) % 12);
   const isDom = q === '' || DOM7.has(q), isMaj = isDom || ['6', 'maj7', 'add9', '69', 'maj9', 'maj7#11', 'maj13'].includes(q), ro = romanOf(iv, q);
   if (pcs.every(x => sc.includes(x))) return { cat: 'dia', roman: ro };
   if (key.mode === 'minor') {
@@ -1633,6 +1666,21 @@ function harmUpdate() {
     if (h && h.chord) { const w = Math.pow(10, t.kl / 20) * ({ keys: 1, guitar: 1, other: 0.7, bass: 0.5, vocal: 0.4 }[t.group] ?? 0.7); if (!best || w > best.w) best = { w, h }; }
   }
   let ch = best ? best.h : null;
+  /* rootless voicing: the chord track leaves the root to the bass (or to a single line set apart from it) */
+  {
+    const chordT = state.tracks.filter(t => t.harm && t.fk && ['keys', 'guitar', 'other'].includes(t.group))
+      .sort((a, b) => b.kl - a.kl)[0];
+    if (chordT) {
+      const up = []; let mx = 0; for (let i = 0; i < 12; i++) mx = Math.max(mx, chordT.fk[i]);
+      for (let i = 0; i < 12; i++) if (chordT.fk[i] > 0.25 * mx && chordT.fk[i] > 0.12) up.push(i);
+      const lines = state.tracks.filter(t => t !== chordT && t.harm && t.harm.single && t.group !== 'vocal');
+      const rootT = lines.filter(t => t.group === 'bass').sort((a, b) => b.kl - a.kl)[0] || lines.sort((a, b) => b.kl - a.kl)[0];
+      if (rootT && up.length >= 2 && !up.includes(rootT.harm.root)) {
+        const oc = chordOnRoot(rootT.harm.root, up);
+        if (oc) ch = { ...oc, ...classify(oc.root, oc.q, harm.key), sym: noteName(oc.root, harm.key) + qName(oc.q), chord: true, onRoot: true };
+      }
+    }
+  }
   /* fall back to the whole mix only when no chord instrument is sounding */
   const chordInst = state.tracks.some(t => t.plug && t.on && (t.group === 'keys' || t.group === 'guitar') && t.kl > -80);
   if (!ch && !chordInst && any && harm.key) { const dc = detectChord(harm.fast, bassPc); if (dc) ch = { ...dc, ...classify(dc.root, dc.q, harm.key), sym: noteName(dc.root, harm.key) + qName(dc.q) }; }
