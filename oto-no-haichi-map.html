@@ -1537,6 +1537,8 @@ function estimateKey(ch) {   /* Krumhansl-Kessler key profiles */
 const CHORD_Q = Object.entries(QUAL);
 function detectChord(ch, bassPc) {
   let nc = 0; for (let i = 0; i < 12; i++) nc += ch[i] * ch[i]; if (nc < 1e-6) return null;
+  /* a chord needs at least three notes that really sound; one note or an interval is not a chord */
+  { let mx = 0; for (let i = 0; i < 12; i++) mx = Math.max(mx, ch[i]); let n = 0; for (let i = 0; i < 12; i++) if (ch[i] > 0.25 * mx) n++; if (n < 3) return null; }
   let best = null;
   for (let root = 0; root < 12; root++) for (const [q, iv] of CHORD_Q) {
     /* every note of a rich chord must really sound, or a stray partial would turn a triad into a 13th */
@@ -1620,7 +1622,7 @@ function harmUpdate() {
   let best = null;
   for (const t of state.tracks) {
     if (!t.plug || !t.fk) continue;
-    if (t.group === 'drums' || !(t.kl > -80) || !harm.key) { t.harm = null; continue; }
+    if (!t.on || t.group === 'drums' || !(t.kl > -80) || !harm.key) { t.harm = null; continue; }   /* hidden tracks do not take part */
     const strong = []; for (let i = 0; i < 12; i++) if (t.fk[i] > 0.18) strong.push(i);
     let h = null;
     if (strong.length >= 3) { const dc = detectChord(t.fk, -1); if (dc) h = { root: dc.root, q: dc.q, ...classify(dc.root, dc.q, harm.key), sym: noteName(dc.root, harm.key) + qName(dc.q), chord: true }; }
@@ -1638,6 +1640,8 @@ function harmUpdate() {
     if (harm.cand.sym && (!harm.chord || harm.chord.sym !== harm.cand.sym)) { harm.chord = harm.cand; harm.hist.push(harm.chord); if (harm.hist.length > 12) harm.hist.shift(); }
     if (!harm.cand.sym && !any) harm.chord = null;
   }
+  /* no chord for about a second and a half (a single line, drums only): drop the old chord */
+  if (!harm.cand.sym && harm.candN === 8) harm.chord = null;
   const sc = SCALE_OF[harm.key ? harm.key.mode : 'major'].map(x => (x + (harm.key ? harm.key.pc : 0)) % 12);
   const cpcs = harm.chord ? QUAL[harm.chord.q].map(x => (harm.chord.root + x) % 12) : [];
   for (const t of state.tracks) if (t.harm && t.harm.single) {
@@ -1883,9 +1887,27 @@ function patInit() {
   } catch (err) { console.error(err); pat.gl = false; return false; }
 }
 /* the chord to draw: what the harmony detection heard, with each chord tone coloured by the track that plays it most */
+/* no chord (drums only, noise, a single line, music without harmony): like a real plate, only pitch and loudness count.
+   The loudest sound picks the mode; the noisier it is (energy spread over all twelve notes), the less the sand can settle. */
+function patNoChord() {
+  const tr = state.tracks.filter(t => t.plug && t.on && t.db > -60);
+  if (!tr.length) return null;
+  const t = tr.reduce((a, b) => (b.db > a.db ? b : a));
+  let pc, flat = 0.8;
+  if (t.fk && t.group !== 'drums') {
+    let bi = 0, sum = 0; for (let i = 0; i < 12; i++) { sum += t.fk[i]; if (t.fk[i] > t.fk[bi]) bi = i; }
+    pc = bi; flat = t.fk[bi] > 0 ? sum / 12 / t.fk[bi] : 1;
+  } else {
+    let bi = 0, bd = -Infinity; for (let b = 0; b < BANDS; b++) { const cf = bandCenter(b); if (cf < 60 || cf > 4000) continue; if (t.bands[b].db > bd) { bd = t.bands[b].db; bi = b; } }
+    pc = ((Math.round(12 * Math.log2(bandCenter(bi) / 440)) + 9) % 12 + 12) % 12;
+  }
+  const keyPc = harm.key ? harm.key.pc : pc, base = JUSTR[(pc - keyPc + 12) % 12];
+  const col = colorRGB(t.color), warp = clamp((flat - 0.35) / 0.5, 0, 1);
+  return { K: 4, sym: noteName(pc, harm.key) + ' (和音なし)', roman: '', cat: warp > 0.6 ? 'outside' : 'dia', r: [base, -1, -1, -1], cols: [col, col, col, col], ten: 0, warp, nochord: true };
+}
 function patChord() {
   const c = harm.chord, key = harm.key;
-  if (!c || !key || !harm.any) return null;
+  if (!c || !key || !harm.any) return patNoChord();
   const all = QUAL[c.q] || [0, 4, 7], base = JUSTR[(c.root - key.pc + 12) % 12];
   /* the shader layers four tones: root, 3rd (or sus), 7th and the top tension of a rich chord */
   const ivs = all.length <= 4 ? all : [all[0], all[1], all[3], all[all.length - 1]];
@@ -1915,7 +1937,7 @@ function drawPattern(now) {
     const sig = c.sym + '|' + c.cat;
     if (sig !== pat.sig) {
       const drop = (pat.cur ? pat.cur.ten : 0) - c.ten;
-      if (pat.cur && drop >= 0.25 && c.ten <= 0.15) { pat.bloomAt = now; pat.bloomAmt = Math.min(1, drop); pat.marks.push({ t: now, amt: pat.bloomAmt, sym: '→' + c.sym, n: (pat.mn = (pat.mn || 0) + 1) }); }
+      if (pat.cur && !c.nochord && !pat.cur.nochord && drop >= 0.25 && c.ten <= 0.15) { pat.bloomAt = now; pat.bloomAmt = Math.min(1, drop); pat.marks.push({ t: now, amt: pat.bloomAmt, sym: '→' + c.sym, n: (pat.mn = (pat.mn || 0) + 1) }); }
       pat.prev = pat.cur || c; pat.cur = c; pat.sig = sig; pat.changedAt = now;
     } else pat.cur.cols = c.cols;
   }
@@ -1923,7 +1945,7 @@ function drawPattern(now) {
   const dr = state.tracks.filter(t => t.plug && t.on && t.group === 'drums').reduce((m, t) => Math.max(m, t.db), -90);
   if (dr - pat.drumDb > 4 && dr > -40) pat.pulse = 1;
   pat.drumDb = dr; pat.pulse *= 0.8;
-  const sounding = harm.any;
+  const sounding = harm.any || state.tracks.some(t => t.plug && t.on && t.db > -60);
   if (sounding && !reduceMotion) pat.t += Math.min(0.1, (now - (pat.lastT || now)) / 1000);
   pat.lastT = now;
   const cur = pat.cur, prev = pat.prev || cur;
@@ -1937,13 +1959,13 @@ function drawPattern(now) {
     gl.uniform1f(u.uK, cur.K); gl.uniform1f(u.uPrevK, prev.K);
     gl.uniform4fv(u.uGrade, [1, 1, 1, 0]); gl.uniform3fv(u.uTint, [0, 0, 0]);
     gl.uniform1f(u.uWarp, cur.warp); gl.uniform1f(u.uPrevWarp, prev.warp);
-    gl.uniform3fv(u.uCat, hex3(CAT[cur.cat].c)); gl.uniform3fv(u.uPrevCat, hex3(CAT[prev.cat].c));
+    gl.uniform3fv(u.uCat, cur.nochord ? [1, 1, 1] : hex3(CAT[cur.cat].c)); gl.uniform3fv(u.uPrevCat, hex3(CAT[prev.cat].c));
     cur.cols.forEach((col, i) => gl.uniform3fv(u['uC' + i], col));
     gl.uniform1f(u.uMix, Math.min(1, (now - pat.changedAt) / 900));
     gl.uniform1f(u.uPulse, reduceMotion ? 0 : pat.pulse);
     gl.uniform1f(u.uBloom, reduceMotion ? 0 : Math.max(0, 1 - (now - pat.bloomAt) / 900)); gl.uniform1f(u.uBloomAmt, pat.bloomAmt);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-    if ((sand.tick++ % 12) === 0) $('#sandInfo').textContent = cur.sym + '  ' + cur.roman + (cur.cat === 'dia' ? '' : '  · ' + catLabel(cur.cat));
+    if ((sand.tick++ % 12) === 0) $('#sandInfo').textContent = cur.sym + '  ' + cur.roman + (cur.cat === 'dia' || cur.nochord ? '' : '  · ' + catLabel(cur.cat));
   }
   pat.tension += ((cur && sounding ? cur.ten : 0) - pat.tension) * 0.12;
   pat.hist.push({ t: now, v: pat.tension });
