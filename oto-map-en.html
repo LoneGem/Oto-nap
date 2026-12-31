@@ -249,7 +249,7 @@ h1 { font-family: var(--font-mono); font-weight: 500; letter-spacing: .08em; tex
     <canvas id="pat" hidden aria-label="A pattern that changes with the chords"></canvas>
     <div class="wave" id="waveBox" hidden><div class="wavehead"><b>Tension wave</b><span>How far the chord is from the centre of the key. Where it drops is a resolution; the bigger the mark, the bigger the resolution.</span></div><canvas id="wave"></canvas></div>
     <p class="cap" id="capPat" hidden>Mandala and Chladni build a Chladni figure from the ratios of the chord’s intervals. Chords in the key line up symmetrically; out-of-key chords that a theory explains twist and take that theory’s colour; chords outside the theory break the symmetry. Coming back from far away (a resolution) makes everything glow for a moment. Each layer has the colour of the track playing that note. It moves while receiving from the plug-in.</p>
-    <p class="cap">When a plate is vibrated by a speaker, sand gathers on the lines that do not move (the nodes) and forms a pattern. This recreates it from the main frequency of the sound: low sounds make coarse patterns, high sounds fine ones. With files loaded, hover over a track or select its row to see that track's pattern.</p>
+    <p class="cap" id="capSand">When a plate is vibrated by a speaker, sand gathers on the lines that do not move (the nodes) and forms a pattern. This recreates it from the main frequency of the sound: low sounds make coarse patterns, high sounds fine ones. With files loaded, hover over a track or select its row to see that track's pattern.</p>
   </section>
 
   <div class="grid2" id="v2d" hidden>
@@ -1861,7 +1861,7 @@ function patShow(force) {
   const on = state.tracks.some(t => t.plug);
   if (!force && on === pat.shown) return on;
   pat.shown = on;
-  $('#sand').hidden = on; $('#pat').hidden = !on; $('#waveBox').hidden = !on; $('#capPat').hidden = !on;
+  $('#sand').hidden = on; $('#pat').hidden = !on; $('#waveBox').hidden = !on; $('#capPat').hidden = !on; $('#capSand').hidden = on;
   return on;
 }
 function setPatStyle(st) {
