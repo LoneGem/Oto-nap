@@ -219,7 +219,7 @@ h1 { font-family: var(--font-mono); font-weight: 500; letter-spacing: .08em; tex
     <select id="mcuIn" aria-label="DPから受け取るMIDIポート" hidden></select>
     <button class="btn" id="mcuPrev" type="button" aria-label="前の8トラック" hidden>◀</button>
     <button class="btn" id="mcuNext" type="button" aria-label="次の8トラック" hidden>▶</button>
-    <span class="mcuinfo" id="mcuInfo"></span>
+    <span class="mcuinfo" id="mcuInfo" style="white-space:pre-line"></span>
   </div>
   <form class="pair" id="plugPair" hidden>
     <label for="plugCode">Oto-map Send の画面に出ている<b>接続コード</b>(8文字)</label>
@@ -726,11 +726,15 @@ function init3d() {
     let best = null, bd = 20;
     for (const e of entries) {
       if (!e.t.plug || !e.grp.visible) continue;
-      for (const sp of e.spheres) {
-        if (!sp.visible) continue;
-        const p = toScreen(sp.position); const d = Math.hypot(p.x - mx, p.y - my);
-        if (d < bd) { bd = d; best = { e, sp }; }
-      }
+      const nowMs = performance.now(), sh = dpShift(e.t);
+      e.spheres.forEach((sp, b) => {
+        let v = sp.visible ? sp.position : null;
+        const l = e.last && e.last[b];
+        if (!v && l && nowMs - l.at < 20000) v = new THREE.Vector3(clamp(l.x + sh.pan, -1, 1), l.y, l.z);
+        if (!v) return;
+        const p = toScreen(v); const d = Math.hypot(p.x - mx, p.y - my);
+        if (d < bd) { bd = d; best = { e, sp: { position: v } }; }
+      });
     }
     return best;
   };
@@ -827,6 +831,7 @@ function updateEntry(e) {
     s.position.set(x, y, z);
     s.scale.setScalar(0.018 + 0.05 * zn);
     s.visible = zn > 0.02;
+    if (s.visible) { (e.last || (e.last = []))[b] = { x: band.pan, y, z, at: performance.now() }; }
     const c = band.corr !== undefined ? band.corr : (e.t.corr !== undefined ? e.t.corr : 1);
     const half = s.visible ? (1 - c) / 2 : 0;   /* 0 = mono, 0.5 = wide/unrelated, 1 = fully out of phase */
     const wp = e.wgeo.attributes.position.array, o = b * 6;
@@ -2106,13 +2111,34 @@ try { const st = localStorage.getItem('otomap.patStyle'); setPatStyle(st === 'ch
    Two IAC ports are used (page -> DP and DP -> page) so DP never hears its own output. */
 const mcu = { on: false, acc: null, out: null, inp: null, lcd: Array(112).fill(' '), names: Array(8).fill(''), fader: Array(8).fill(-1), ring: Array(8).fill(-1), map: {} };
 try { mcu.map = JSON.parse(localStorage.getItem('otomap.mcuMap') || '{}'); } catch (err) {}
+mcu.known = {}; try { mcu.known = JSON.parse(localStorage.getItem('otomap.mcuKnown') || '{}'); } catch (err) {}
+mcu.lcdPan = Array(8).fill(null);
 try { const n = JSON.parse(localStorage.getItem('otomap.mcuNames') || 'null'); if (Array.isArray(n) && n.length === 8) mcu.names = n.map(String); } catch (err) {}
 const MCU_SERIAL = [0x4f, 0x54, 0x4f, 0x4d, 0x41, 0x50, 0x31];
 /* In DP mode the plug-in is an insert before DP's own pan and fader, so its analysis never changes when they move.
    Draw the track where DP's pan and fader put it: shift the measured pan and level by the DP settings. */
 function dpShift(t) {
-  if (!mcu.on || !t.plug || mcuStripOf(t) < 0) return { pan: 0, db: 0 };
-  return { pan: t.ctlPan || 0, db: t.ctlGain || 0 };
+  if (!mcu.on || !t.plug) return { pan: 0, db: 0 };
+  if (mcuStripOf(t) >= 0 || t.dpKnown) return { pan: t.ctlPan || 0, db: t.ctlGain || 0 };
+  /* not among the 8 channels DP is showing now: use what DP said the last time it was */
+  const k = mcu.known[mcuKey(t)];
+  if (k) { t.ctlPan = k.pan; t.ctlGain = k.db; t.dpKnown = true; return { pan: k.pan, db: k.db }; }
+  return { pan: 0, db: 0 };
+}
+const mcuSaveKnown = () => { try { localStorage.setItem('otomap.mcuKnown', JSON.stringify(mcu.known)); } catch (err) {} };
+addEventListener('pagehide', mcuSaveKnown);
+function mcuRemember(t) {
+  t.dpKnown = true; mcu.known[mcuKey(t)] = { pan: t.ctlPan || 0, db: t.ctlGain || 0 };
+  clearTimeout(mcu.kt); mcu.kt = setTimeout(mcuSaveKnown, 500);
+}
+/* DP's pan as text on the lower LCD line, if it shows it: "<54", "30>", "0", "L54", "R30", "C" */
+function lcdPanOf(txt) {
+  const x = String(txt).replace(/\s+/g, '').toUpperCase();
+  let m;
+  if (x === '0' || x === 'C' || x === '<C>') return 0;
+  if ((m = x.match(/^<(\d{1,2})$/)) || (m = x.match(/^L(\d{1,3})$/))) return -Math.min(64, +m[1]) / 64;
+  if ((m = x.match(/^(\d{1,2})>$/)) || (m = x.match(/^R(\d{1,3})$/))) return Math.min(64, +m[1]) / 64;
+  return null;
 }
 /* DP shows pan as <64 … 0 … 64> */
 const dpPanText = p => { const v = Math.round(clamp(p, -1, 1) * 64); return v === 0 ? '0' : v < 0 ? '<' + -v : v + '>'; };
@@ -2134,7 +2160,9 @@ function mcuOptions(t) {
 }
 function mcuInfo() {
   if (mcu.on && !mcu.names.some(Boolean)) { $('#mcuInfo').textContent = 'DP からトラック名がまだ届いていません。◀ か ▶ を一度押すと、DP が名前を送り直します。'; return; }
-  $('#mcuInfo').textContent = mcu.on ? 'DP の表示中: ' + mcu.names.map((n, i) => (i + 1) + ' ' + (n || '-')).join('  ') : '';
+  const miss = mcu.on ? state.tracks.filter(t => t.plug && mcuStripOf(t) < 0 && !mcu.known[mcuKey(t)]).map(t => t.name) : [];
+  $('#mcuInfo').textContent = mcu.on ? 'DP の表示中: ' + mcu.names.map((n, i) => (i + 1) + ' ' + (n || '-')).join('  ')
+    + (miss.length ? '\nDP のパンがまだ届いていないトラック: ' + miss.join('、') + '（◀ ▶ で表示を切り替えると取り込みます）' : '') : '';
 }
 function mcuIn(ev) {
   const d = ev.data; if (!d || !d.length) return;
@@ -2147,6 +2175,10 @@ function mcuIn(ev) {
       let o = d[6];
       for (let i = 7; i < d.length - 1 && o < 112; i++, o++) mcu.lcd[o] = String.fromCharCode(d[i]);
       const names = Array.from({ length: 8 }, (_, s) => mcu.lcd.slice(s * 7, s * 7 + 7).join('').trim());
+      for (let st = 0; st < 8; st++) {
+        const p = lcdPanOf(mcu.lcd.slice(56 + st * 7, 56 + st * 7 + 7).join(''));
+        if (p !== null && p !== mcu.lcdPan[st]) { mcu.lcdPan[st] = p; mcuFeedback(st); }
+      }
       if (names.join('|') !== mcu.names.join('|')) { mcu.names = names; try { localStorage.setItem('otomap.mcuNames', JSON.stringify(names)); } catch (err) {} clearTimeout(mcu.nt); mcu.nt = setTimeout(() => { renderList(); mcuInfo(); }, 150); }
     }
     return;
@@ -2160,7 +2192,13 @@ function mcuFeedback(s) {
     if (!t.plug || mcuStripOf(t) !== s || performance.now() - (t.panEditAt || 0) < 600) continue;
     if (mcu.fader[s] >= 0) t.ctlGain = -24 + 36 * mcu.fader[s] / 16383;
     const r = mcu.ring[s], pos = r & 0x0F;
-    if (r >= 0 && pos) { const p = clamp((pos - 6) / 5, -1, 1); if (t.mcuPan === undefined || Math.abs(p - t.mcuPan) > 0.15) { t.ctlPan = p; t.mcuPan = p; } }
+    if (mcu.lcdPan[s] !== null) { t.ctlPan = t.mcuPan = mcu.lcdPan[s]; }
+    else if (r >= 0 && pos) {
+      /* the ring has 11 LEDs, each about 13 of DP's 64 steps: keep the finer estimate while it stays inside the lit LED's step */
+      const p = clamp((pos - 6) / 5, -1, 1);
+      if (t.mcuPan === undefined || Math.abs(p - t.mcuPan) > 0.1) { t.ctlPan = p; t.mcuPan = p; }
+    }
+    mcuRemember(t);
     syncPanCtl(t);
     const en = entries.find(x => x.t === t); if (en) updateEntry(en); dirty = true;
   }
@@ -2182,7 +2220,7 @@ function mcuCtl(t, ch) {
     mcuSend([0xE0 + s, v & 0x7F, v >> 7]); mcu.fader[s] = v;
     clearTimeout(t.mcuTouchT); t.mcuTouchT = setTimeout(() => { mcuSend([0x90, 0x68 + s, 0]); t.mcuTouch = false; }, 400);
   }
-  t.panEditAt = performance.now(); syncPanCtl(t);
+  t.panEditAt = performance.now(); mcuRemember(t); syncPanCtl(t);
   const en = entries.find(x => x.t === t); if (en) updateEntry(en); dirty = true;
 }
 function mcuFillPorts() {
@@ -2206,7 +2244,8 @@ async function mcuStart() {
   try { mcu.acc = mcu.acc || await navigator.requestMIDIAccess({ sysex: true }); } catch (err) { setStatus('MIDI の使用が許可されませんでした。アドレスバーの左のマークから許可して、もう一度オンにしてください。'); return false; }
   if (!mcuFillPorts()) { setStatus('MIDI ポートが見つかりません。「Audio MIDI 設定」の IAC Driver で「装置はオンライン」にチェックを入れ、ポートを2つ作ってください。'); return false; }
   mcuBind(); mcu.on = true;
-  for (const t of state.tracks) if (t.plug) t.mcuPan = undefined;
+  /* the plug-in's own knob values are not DP's: start from what DP said last time, or centre, until DP reports */
+  for (const t of state.tracks) if (t.plug) { const k = mcu.known[mcuKey(t)]; t.mcuPan = undefined; t.ctlPan = k ? k.pan : 0; t.ctlGain = k ? k.db : 0; t.dpKnown = !!k; }
   $('#mcuPrev').hidden = $('#mcuNext').hidden = false;
   mcu.acc.onstatechange = () => { if (mcu.on) { mcuFillPorts(); mcuBind(); } };
   renderList(); mcuInfo(); setStatus('DP のミキサーを動かしています。DP 側は「Setup → Control Surface Setup」で Mackie Control を選び、入力と出力にこの2つのポートを指定してください。');
@@ -2225,7 +2264,7 @@ $('#mcuOn').addEventListener('change', async e => {
 });
 $('#mcuOut').addEventListener('change', mcuBind);
 $('#mcuIn').addEventListener('change', mcuBind);
-const mcuButton = n => { mcuSend([0x90, n, 127]); setTimeout(() => mcuSend([0x90, n, 0]), 60); };
+const mcuButton = n => { mcu.lcdPan.fill(null); mcu.ring.fill(-1); for (const t of state.tracks) t.mcuPan = undefined; mcuSend([0x90, n, 127]); setTimeout(() => mcuSend([0x90, n, 0]), 60); };
 $('#mcuPrev').addEventListener('click', () => mcuButton(0x2E));
 $('#mcuNext').addEventListener('click', () => mcuButton(0x2F));
 $('#rows').addEventListener('change', e => {
