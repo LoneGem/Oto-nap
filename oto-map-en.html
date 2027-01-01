@@ -305,10 +305,18 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /* ---------- constants ---------- */
-const BANDS = 24, FMIN = 40, FMAX = 16000, WF_BANDS = 64, WF_N = 40;
+const BANDS = 24, FMIN = 20, FMAX = 20000, WF_BANDS = 64, WF_N = 40;   /* the whole audible range, as on a CD */
 const bandEdges = Array.from({ length: BANDS + 1 }, (_, i) => FMIN * Math.pow(FMAX / FMIN, i / BANDS));
 const bandCenter = i => Math.sqrt(bandEdges[i] * bandEdges[i + 1]);
 const yOfFreq = f => (Math.log(f / FMIN) / Math.log(FMAX / FMIN)) * 2 - 1;
+const bandMaps = {};
+function bandMap(lo, hi) {   /* our band -> the band of a plug-in that splits lo..hi into BANDS, or -1 outside it */
+  const key = lo + '-' + hi;
+  return bandMaps[key] || (bandMaps[key] = Array.from({ length: BANDS }, (_, b) => {
+    const mid = Math.sqrt(bandEdges[b] * bandEdges[b + 1]);
+    return mid < lo || mid >= hi ? -1 : Math.min(BANDS - 1, Math.floor(Math.log(mid / lo) / Math.log(hi / lo) * BANDS));
+  }));
+}
 const bandOfFreq = f => (f < FMIN || f >= FMAX) ? -1 : Math.floor(Math.log(f / FMIN) / Math.log(FMAX / FMIN) * BANDS);
 
 const state = { tracks: [], nextId: 1, hover: -1, view: '3d', scale: 0.5, zTop: -24, zRange: 54, live: null };
@@ -1283,7 +1291,7 @@ async function startLive(deviceId) {
   try { await ctx.resume(); } catch (e) {}
   const src = ctx.createMediaStreamSource(stream);
   const ch = stream.getAudioTracks()[0].getSettings().channelCount || 1;
-  const mkAn = () => { const a = ctx.createAnalyser(); a.fftSize = 4096; a.smoothingTimeConstant = 0.7; return a; };
+  const mkAn = () => { const a = ctx.createAnalyser(); a.fftSize = 8192; a.smoothingTimeConstant = 0.7; return a; };
   const aL = mkAn(), aR = mkAn();
   let sp = null;
   if (ch >= 2) { sp = ctx.createChannelSplitter(2); src.connect(sp); sp.connect(aL, 0); sp.connect(aR, 1); }
@@ -1455,13 +1463,17 @@ function applyPlug(msg) {
     }
     /* slow release: when a track goes quiet (gaps between bass notes), its points fade at about 15 dB/s instead of vanishing,
        and keep their last position while they fade */
+    /* a plug-in before v0.7.2 sends its bands over 40 Hz-16 kHz: take each of our bands from the one that covers its middle */
+    const fr = Array.isArray(d.fr) && d.fr.length === 2 ? d.fr : [40, 16000];
+    const src = (fr[0] === FMIN && fr[1] === FMAX) ? null : bandMap(fr[0], fr[1]);
     if (Array.isArray(d.b)) for (let b = 0; b < BANDS; b++) {
-      const band = t.bands[b], nd = isFinite(d.b[b * 2 + 1]) ? +d.b[b * 2 + 1] : -120, od = band.db;
-      if (nd >= od - PLUG_RELEASE_DB) { band.db = nd; band.pan = +d.b[b * 2] || 0; }
+      const sb = src ? src[b] : b;
+      const band = t.bands[b], nd = sb >= 0 && isFinite(d.b[sb * 2 + 1]) ? +d.b[sb * 2 + 1] : -120, od = band.db;
+      if (nd >= od - PLUG_RELEASE_DB) { band.db = nd; band.pan = sb >= 0 ? (+d.b[sb * 2] || 0) : 0; }
       else band.db = od - PLUG_RELEASE_DB;
     }
     if (Array.isArray(d.k) && d.k.length === 12) { t.k = d.k.map(v => +v || 0); t.kl = isFinite(d.kl) ? +d.kl : -150; }
-    if (Array.isArray(d.c)) for (let b = 0; b < BANDS; b++) t.bands[b].corr = isFinite(d.c[b]) ? clamp(+d.c[b], -1, 1) : undefined;
+    if (Array.isArray(d.c)) for (let b = 0; b < BANDS; b++) { const sb = src ? src[b] : b; t.bands[b].corr = sb >= 0 && isFinite(d.c[sb]) ? clamp(+d.c[sb], -1, 1) : undefined; }
     if (Array.isArray(d.p)) {
       t.pts = Float32Array.from(d.p);
       for (let i = 0; i < t.pts.length; i += 2) mx = Math.max(mx, Math.hypot(t.pts[i], t.pts[i + 1]));
