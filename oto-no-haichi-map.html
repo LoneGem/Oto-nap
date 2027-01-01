@@ -1726,7 +1726,12 @@ function harmUpdate() {
       const basses = state.tracks.filter(t => t !== chordT && t.harm && t.group === 'bass').sort((a, b) => b.kl - a.kl);
       const lines = state.tracks.filter(t => t !== chordT && t.harm && t.harm.single && t.group !== 'vocal').sort((a, b) => b.kl - a.kl);
       const rootT = basses[0] || lines[0], rootPc = rootT ? argmax(rootT.fk) : -1;
-      if (rootT && up.length >= 2 && !up.includes(rootPc)) {
+      /* a bass track sets the root even when the chord track also sounds that note (a synth playing chord and line together),
+         unless the chord heard above explains every note with the bass as its third or fifth: an inversion such as C/E */
+      const inversion = ch && ch.chord && QUAL[ch.q] && ch.root !== rootPc
+        && QUAL[ch.q].slice(0, 3).some(x => (ch.root + x) % 12 === rootPc)
+        && up.every(p => QUAL[ch.q].some(x => (ch.root + x) % 12 === p));
+      if (rootT && up.length >= 2 && (!up.includes(rootPc) || (basses[0] && !inversion))) {
         const oc = chordOnRoot(rootPc, up);
         if (oc) ch = { ...oc, ...classify(oc.root, oc.q, harm.key), sym: noteName(oc.root, harm.key) + qName(oc.q), chord: true, onRoot: true };
       }
