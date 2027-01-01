@@ -219,6 +219,7 @@ h1 { font-family: var(--font-mono); font-weight: 500; letter-spacing: .08em; tex
     <select id="mcuIn" aria-label="DPから受け取るMIDIポート" hidden></select>
     <button class="btn" id="mcuPrev" type="button" aria-label="前の8トラック" hidden>◀</button>
     <button class="btn" id="mcuNext" type="button" aria-label="次の8トラック" hidden>▶</button>
+    <button class="btn" id="mcuReset" type="button" hidden>プラグインのつまみを中央に戻す</button>
     <span class="mcuinfo" id="mcuInfo" style="white-space:pre-line"></span>
   </div>
   <form class="pair" id="plugPair" hidden>
@@ -1452,6 +1453,8 @@ function applyPlug(msg) {
     if (t.name !== name) { t.name = name; structural = true; }
     if (!t.userGroup && t.group !== grp) { t.group = grp; structural = true; }
     for (const k of ['pan', 'corr', 'width', 'db', 'msL', 'msR']) if (typeof d[k] === 'number' && isFinite(d[k])) t[k] = d[k];
+    if (d.ctl) { if (typeof d.ctl.pan === 'number') t.plugPan = d.ctl.pan; if (typeof d.ctl.gain === 'number') t.plugGain = d.ctl.gain; }
+    if (mcu.on && (plug.frames = (plug.frames || 0) + 1) % 30 === 0) mcuInfo();
     if (d.ctl && !mcu.on && performance.now() - (t.panEditAt || 0) > 600) {
       if (typeof d.ctl.pan === 'number') t.ctlPan = d.ctl.pan;
       if (typeof d.ctl.gain === 'number') t.ctlGain = d.ctl.gain;
@@ -2158,11 +2161,16 @@ function mcuOptions(t) {
   for (let i = 0; i < 8; i++) h += `<option value="${i}"${cur === i ? ' selected' : ''}>${i + 1}  ${esc(mcu.names[i] || '（名前なし）')}</option>`;
   return h;
 }
+const ownText = t => [Math.abs(t.plugPan || 0) > 0.01 ? 'パン ' + panText(t.plugPan) : '', Math.abs(t.plugGain || 0) > 0.05 ? (t.plugGain > 0 ? '+' : '') + t.plugGain.toFixed(1) + ' dB' : ''].filter(Boolean).join(' ');
 function mcuInfo() {
-  if (mcu.on && !mcu.names.some(Boolean)) { $('#mcuInfo').textContent = 'DP からトラック名がまだ届いていません。◀ か ▶ を一度押すと、DP が名前を送り直します。'; return; }
+  const own = mcu.on ? state.tracks.filter(t => t.plug && (Math.abs(t.plugPan || 0) > 0.01 || Math.abs(t.plugGain || 0) > 0.05)) : [];
+  $('#mcuReset').hidden = !own.length;
+  if (mcu.on && !mcu.names.some(Boolean)) { $('#mcuInfo').textContent = 'DP からトラック名がまだ届いていません。◀ か ▶ を一度押すと、DP が名前を送り直します。' + (own.length ? ' \nプラグイン側のつまみでもパンや音量が動いています: ' + own.map(t => t.name + ' ' + ownText(t)).join('、') + '。' : ''); return; }
   const miss = mcu.on ? state.tracks.filter(t => t.plug && mcuStripOf(t) < 0 && !mcu.known[mcuKey(t)]).map(t => t.name) : [];
   $('#mcuInfo').textContent = mcu.on ? 'DP の表示中: ' + mcu.names.map((n, i) => (i + 1) + ' ' + (n || '-')).join('  ')
-    + (miss.length ? '\nDP のパンがまだ届いていないトラック: ' + miss.join('、') + '（◀ ▶ で表示を切り替えると取り込みます）' : '') : '';
+    + (miss.length ? '\nDP のパンがまだ届いていないトラック: ' + miss.join('、') + '（◀ ▶ で表示を切り替えると取り込みます）' : '')
+    + (own.length ? '\nプラグイン側のつまみでもパンや音量が動いています: ' + own.map(t => t.name + ' ' + ownText(t)).join('、') + '。音はその分だけ寄っているので、DP のつまみと玉の位置がずれます。' : '') : '';
+  $('#mcuReset').hidden = !own.length;
 }
 function mcuIn(ev) {
   const d = ev.data; if (!d || !d.length) return;
@@ -2255,12 +2263,19 @@ function mcuStop() {
   if (!mcu.on) return;
   mcu.on = false; if (mcu.inp) mcu.inp.onmidimessage = null; mcu.out = mcu.inp = null;
   $('#mcuOn').checked = false;
-  ['#mcuOut', '#mcuIn', '#mcuPrev', '#mcuNext'].forEach(q => { $(q).hidden = true; });
+  ['#mcuOut', '#mcuIn', '#mcuPrev', '#mcuNext', '#mcuReset'].forEach(q => { $(q).hidden = true; });
   renderList(); mcuInfo();
 }
 $('#mcuOn').addEventListener('change', async e => {
   if (e.target.checked) { if (!(await mcuStart())) e.target.checked = false; }
   else { mcuStop(); setStatus('プラグインのつまみを動かすモードに戻しました。'); }
+});
+$('#mcuReset').addEventListener('click', () => {
+  for (const t of state.tracks) if (t.plug && (Math.abs(t.plugPan || 0) > 0.01 || Math.abs(t.plugGain || 0) > 0.05)) {
+    fetch(`${PLUG_BASE}/set?key=${encodeURIComponent(plugCode)}&id=${encodeURIComponent(t.pid)}&pan=0.000&gain=0.0`, { mode: 'cors', cache: 'no-store' }).catch(() => {});
+    t.plugPan = 0; t.plugGain = 0;
+  }
+  mcuInfo(); setStatus('プラグイン側のパンを中央、音量を 0 dB に戻しました。これで DP のつまみだけで位置が決まります。');
 });
 $('#mcuOut').addEventListener('change', mcuBind);
 $('#mcuIn').addEventListener('change', mcuBind);
