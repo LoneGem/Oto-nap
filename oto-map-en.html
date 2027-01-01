@@ -277,7 +277,6 @@ h1 { font-family: var(--font-mono); font-weight: 500; letter-spacing: .08em; tex
   <section class="clash" aria-label="Overlaps">
     <div class="clashHead"><h2>Overlaps</h2><label><input type="checkbox" id="clashOn" checked> Glow</label></div>
     <p class="cap">Places where two tracks play in the same frequency band, at the same spot left to right and at a similar level. They glow yellow in the 3D view. Stacking sounds on purpose is a normal part of production, so this is not a warning: use it as a clue when an instrument is hard to hear.</p>
-    <ul id="clashList"></ul>
   </section>
   <div class="legend" id="legend" role="group" aria-label="Filter by instrument family"></div>
   <ul id="rows"></ul>
@@ -566,13 +565,7 @@ function computeClashes() {
   if (sig !== clashSig) { clashSig = sig; for (const e of entries) updateEntry(e); renderClash(); dirty = true; }
 }
 const hzText = f => f >= 1000 ? (f / 1000).toFixed(f >= 10000 ? 0 : 1) + 'kHz' : Math.round(f) + 'Hz';
-function renderClash() {
-  const ps = state.clashPairs;
-  $('#clashList').innerHTML = !clashOn ? '<li class="more">Turned off</li>'
-    : ps.length ? ps.slice(0, 6).map(p => `<li><b>${esc(p.a.name)} × ${esc(p.b.name)}</b>  ${hzText(bandEdges[p.lo])}–${hzText(bandEdges[p.hi + 1])} · ${panText(p.pan / p.n)}</li>`).join('')
-      + (ps.length > 6 ? `<li class="more">${ps.length - 6} more</li>` : '')
-    : '<li class="more">No strong overlaps right now</li>';
-}
+function renderClash() {}   /* the glow itself shows the overlaps; no list of pairs */
 
 /* ---------- 2D drawing ---------- */
 function themeColors() {
@@ -2164,13 +2157,13 @@ function mcuOptions(t) {
 const ownText = t => [Math.abs(t.plugPan || 0) > 0.01 ? 'pan ' + panText(t.plugPan) : '', Math.abs(t.plugGain || 0) > 0.05 ? (t.plugGain > 0 ? '+' : '') + t.plugGain.toFixed(1) + ' dB' : ''].filter(Boolean).join(' ');
 function mcuInfo() {
   const own = mcu.on ? state.tracks.filter(t => t.plug && (Math.abs(t.plugPan || 0) > 0.01 || Math.abs(t.plugGain || 0) > 0.05)) : [];
-  $('#mcuReset').hidden = !own.length;
+  $('#mcuReset').hidden = !mcu.on;
   if (mcu.on && !mcu.names.some(Boolean)) { $('#mcuInfo').textContent = 'No track names from DP yet. Press ◀ or ▶ once and DP will send them again.' + (own.length ? ' \nThe plug-in\'s own knobs are also moving pan or level: ' + own.map(t => t.name + ' ' + ownText(t)).join(', ') + '.' : ''); return; }
   const miss = mcu.on ? state.tracks.filter(t => t.plug && mcuStripOf(t) < 0 && !mcu.known[mcuKey(t)]).map(t => t.name) : [];
   $('#mcuInfo').textContent = mcu.on ? 'Showing in DP: ' + mcu.names.map((n, i) => (i + 1) + ' ' + (n || '-')).join('  ')
     + (miss.length ? '\nNo DP pan yet for: ' + miss.join(', ') + ' (page through with ◀ ▶ to pick them up)' : '')
     + (own.length ? '\nThe plug-in\'s own knobs are also moving pan or level: ' + own.map(t => t.name + ' ' + ownText(t)).join(', ') + '. The sound really is shifted by that much, so the dots sit away from DP\'s knobs.' : '') : '';
-  $('#mcuReset').hidden = !own.length;
+  $('#mcuReset').hidden = !mcu.on;
 }
 function mcuIn(ev) {
   const d = ev.data; if (!d || !d.length) return;
@@ -2271,7 +2264,8 @@ $('#mcuOn').addEventListener('change', async e => {
   else { mcuStop(); setStatus('Back to moving the plug-in knobs.'); }
 });
 $('#mcuReset').addEventListener('click', () => {
-  for (const t of state.tracks) if (t.plug && (Math.abs(t.plugPan || 0) > 0.01 || Math.abs(t.plugGain || 0) > 0.05)) {
+  /* every plug-in track, not only the ones that reported an off-centre knob: it is harmless and covers a late report */
+  for (const t of state.tracks) if (t.plug) {
     fetch(`${PLUG_BASE}/set?key=${encodeURIComponent(plugCode)}&id=${encodeURIComponent(t.pid)}&pan=0.000&gain=0.0`, { mode: 'cors', cache: 'no-store' }).catch(() => {});
     t.plugPan = 0; t.plugGain = 0;
   }
